@@ -40,7 +40,7 @@ function play({ n = 2, theme = 'zoo', seed = 1, laps, rules, style = 'greedy', s
     if (watch) watch(item, game);
     let answer;
     if (q) {
-      if (q.kind === 'spin') answer = 'spin';
+      if (q.kind === 'roll') answer = 'roll';
       else if (q.kind === 'pickstar') answer = q.options[Math.floor(rng() * q.options.length)].id;
       else answer = STYLES[(styles && styles[q.player]) || style](q, game, rng);
     }

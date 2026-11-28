@@ -107,13 +107,13 @@ test('the setup screen works with the keyboard only', async () => {
   await page.close();
 });
 
-test('Space spins, 1 and 2 answer, arrows and Enter work too', async () => {
+test('Space rolls the die, 1 and 2 answer, arrows and Enter work too', async () => {
   const { page } = await open(browser);
   await page.click('#start');
   await page.waitForFunction(() => window.__ct.mode === 'ask');
-  assert.deepEqual((await page.evaluate(() => window.__ct.q)).buttons.map(b => b.id), ['spin']);
+  assert.deepEqual((await page.evaluate(() => window.__ct.q)).buttons.map(b => b.id), ['roll']);
   await page.keyboard.press('Space');
-  // The next question after a spin is a buy question, an OK, or the next turn.
+  // The next question after a roll is a buy question, an OK, or the next turn.
   let usedArrow = false;
   for (let i = 0; i < 400 && !usedArrow; i++) {
     const m = await mode(page);
@@ -141,7 +141,7 @@ test('Esc pauses and the game waits; Esc again goes on', async () => {
   await page.keyboard.press('Escape');
   assert.equal(await page.isVisible('#overlay'), true);
   assert.equal(await page.evaluate(() => window.__ct.paused), true);
-  await page.keyboard.press('1'); // an answer key must not spin while paused
+  await page.keyboard.press('1'); // an answer key must not roll while paused
   assert.equal(await mode(page), 'ask');
   await page.keyboard.press('Escape');
   assert.equal(await page.isVisible('#overlay'), false);
@@ -179,7 +179,7 @@ test('Read aloud says what is on the screen, with no picture names', async () =>
   await page.keyboard.press('r');
   let said = await page.evaluate(() => window.__said);
   assert.equal(said.length, 1);
-  assert.match(said[0], /Spin/);
+  assert.match(said[0], /Roll/);
   assert.doesNotMatch(said[0], /[\u{1F300}-\u{1FAFF}]/u);
   // A buy question is read with its prices in words.
   for (let i = 0; i < 400; i++) {
@@ -247,4 +247,49 @@ test('Quick turns close messages by themselves; Calm turns wait', async () => {
     if (closes) assert.equal(stuck, -1, 'quick message closed by itself');
     await page.close();
   }
+});
+
+test('the die lands on the number that was rolled, for all six faces', async () => {
+  const { page, errors } = await open(browser);
+  await page.click('#start');
+  const seen = new Set();
+  for (let i = 0; i < 3000 && seen.size < 6; i++) {
+    const m = await mode(page);
+    if (m === 'end') break;
+    if (m === 'ask' || m === 'ok') {
+      // Work out which face of the cube points at the player, from the cube's real turn.
+      const shown = await page.evaluate(() => {
+        const value = document.getElementById('diewrap').dataset.value;
+        if (!value) return null;
+        const die = new DOMMatrix(getComputedStyle(document.getElementById('die')).transform);
+        let best = null;
+        for (const f of document.querySelectorAll('#die .face')) {
+          const m = die.multiply(new DOMMatrix(getComputedStyle(f).transform));
+          if (!best || m.m33 > best.z) best = { z: m.m33, n: f.className.match(/f(\d)/)[1], pips: f.querySelectorAll('.pip').length };
+        }
+        return { value, front: best.n, pips: best.pips };
+      });
+      if (shown) {
+        assert.equal(shown.front, shown.value, 'the front face is the rolled number');
+        assert.equal(String(shown.pips), shown.value, 'the front face has that many dots');
+        seen.add(shown.value);
+      }
+      await page.keyboard.press(m === 'ok' ? 'Enter' : '1');
+    } else await page.waitForTimeout(3);
+  }
+  assert.equal(seen.size, 6, 'saw faces ' + [...seen]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the die has an animation when sound and motion are on (not in fast tests)', async () => {
+  const { page } = await open(browser, { fast: false });
+  await page.click('#start');
+  await page.waitForFunction(() => window.__ct.mode === 'ask');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.getElementById('diewrap').classList.contains('rolling')), true);
+  assert.match(await page.evaluate(() => document.getElementById('die').style.transition), /transform/);
+  await page.waitForFunction(() => document.getElementById('diewrap').dataset.value !== '', null, { timeout: 5000 });
+  await page.close();
 });

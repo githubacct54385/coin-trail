@@ -3,7 +3,7 @@
 // This is not pass or fail. Read the numbers, then change DEFAULT_RULES in js/engine.js.
 const { CT, play } = require('../tests/rules/helpers');
 const GAMES = Number(process.argv[2]) || 5000;
-const SECONDS_PER_TURN = 13; // a guess for a family: spin, look, talk, choose, move
+const SECONDS_PER_TURN = 13; // a guess for a family: roll, look, talk, choose, move
 
 const pct = x => (100 * x).toFixed(1) + '%';
 const one = x => x.toFixed(1);
