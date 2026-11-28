@@ -1,0 +1,17 @@
+{
+  "name": "coin-trail",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A short family board game for 2 to 4 players that runs in a web browser.",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "npm run test:rules && npm run test:browser",
+    "test:rules": "node --test tests/rules/*.test.js",
+    "test:browser": "node --test --test-concurrency=1 tests/browser/*.test.js",
+    "simulate": "node tools/simulate.js",
+    "build": "node tools/build.js",
+    "screenshots": "node tools/screenshots.js"
+  },
+  "devDependencies": { "playwright": "1.63.0" }
+}

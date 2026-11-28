@@ -1,0 +1,276 @@
+// The rules of Coin Trail. No screen code here, so the tests can run it with Node.
+// The game is a generator. Each time it needs a player, it yields an item with an `ask`;
+// the screen sends the answer back with flow.next(id). Items without an `ask` are news
+// for the screen to show (a move, a payment, a card) and need no answer.
+(function (root, factory) {
+  const CT = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = CT;
+  else root.CT = CT;
+})(typeof self !== 'undefined' ? self : this, function () {
+
+const SIZE = 20;
+
+// The 20 spaces. Every space does something. Places come in pairs (5 pairs, 10 places).
+const P = (pair, cost, rent) => ({ type: 'place', pair, cost, rent });
+const BOARD = [
+  { type: 'start' },            //  0 pass or land: coins
+  P(0, 2, 1), P(0, 2, 1),       //  1, 2
+  { type: 'card' },             //  3
+  P(1, 3, 1), P(1, 4, 2),       //  4, 5
+  { type: 'gift', n: 2 },       //  6 free coins
+  P(2, 4, 2), P(2, 4, 2),       //  7, 8
+  { type: 'card' },             //  9
+  { type: 'star' },             // 10 a free gold star
+  P(3, 5, 2), P(3, 5, 3),       // 11, 12
+  { type: 'toll', n: 2 },       // 13 pay the bank
+  { type: 'card' },             // 14
+  P(4, 6, 3), P(4, 6, 3),       // 15, 16
+  { type: 'gift', n: 1 },       // 17
+  { type: 'card' },             // 18
+  { type: 'toll', n: 1 },       // 19
+];
+const PAIRS = 5;
+
+// Numbers that can be tuned. A game may pass `rules` to change any of them.
+const DEFAULT_RULES = {
+  startCoins: 20,
+  laps: 4,          // how many times each player goes around
+  passBonus: 3,     // coins for passing or landing on Start
+  catchUp: 3,       // extra coins for the player with the fewest coins
+  rentCap: 99,      // the most one visit can cost
+  starCost: 0.5,    // a gold star costs this share of the place price, rounded up
+  maxTurns: 600,    // a safety stop, never reached in normal play
+};
+
+// What a surprise card can do. Themes give every card a picture and short words,
+// but the effects are the same in every theme.
+const CARD_FX = ['gain', 'lose', 'gainAll', 'loseAll', 'move', 'start', 'star'];
+
+const starPrice = (space, rules) => Math.ceil(space.cost * rules.starCost);
+
+function shuffle(list, rng) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function create(opts, rng = Math.random) {
+  const rules = { ...DEFAULT_RULES, ...(opts.rules || {}) };
+  if (opts.laps) rules.laps = opts.laps;
+  const theme = opts.theme;
+  const n = opts.players.length;
+  if (n < 2 || n > 4) throw new Error('Coin Trail is for 2 to 4 players');
+  const first = opts.first || 0;
+  const state = {
+    n, rules, first,
+    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins, laps: 0, turns: 0 })),
+    owner: Array(SIZE).fill(-1),
+    star: Array(SIZE).fill(false),
+    turn: first,       // whose turn it is
+    turns: 0,          // turns taken in the whole game
+    over: false, winners: [], scores: [],
+  };
+  let deck = [], deckAt = 0;
+  const cards = theme.cards;
+  const draw = () => {
+    if (deckAt >= deck.length) { deck = shuffle(cards.map((_, i) => i), rng); deckAt = 0; }
+    return deck[deckAt++];
+  };
+
+  const owns = (p, k) => state.owner[k] === p.i;
+  const partner = k => BOARD.findIndex((s, j) => j !== k && s.type === 'place' && s.pair === BOARD[k].pair);
+  const ownsBoth = (pi, k) => state.owner[k] === pi && state.owner[partner(k)] === pi;
+  const rentFor = k => {
+    const s = BOARD[k];
+    return Math.min(rules.rentCap, s.rent * (ownsBoth(state.owner[k], k) ? 2 : 1) * (state.star[k] ? 2 : 1));
+  };
+  const placeValue = k => BOARD[k].cost + (state.star[k] ? starPrice(BOARD[k], rules) : 0);
+  const score = p => p.coins + state.owner.reduce((s, o, k) => s + (o === p.i ? placeValue(k) : 0), 0);
+  const mine = p => state.owner.map((o, k) => (o === p.i ? k : -1)).filter(k => k >= 0);
+  const canStar = p => mine(p).filter(k => !state.star[k]);
+
+  // A player pays what they can. Nobody goes out of the game.
+  function pay(from, to, amount) {
+    const paid = Math.max(0, Math.min(from.coins, amount));
+    from.coins -= paid;
+    if (to) to.coins += paid;
+    return paid;
+  }
+  const fewest = p => {
+    const coins = state.players.map(q => q.coins);
+    const lo = Math.min(...coins), hi = Math.max(...coins);
+    return lo < hi && p.coins === lo;
+  };
+
+  // Move a player forward. Passing or landing on Start pays a bonus.
+  function* advance(p, steps, why) {
+    const from = p.pos;
+    const raw = from + steps;
+    const crossed = Math.floor(raw / SIZE);
+    p.pos = raw % SIZE;
+    yield { ev: 'move', player: p.i, from, to: p.pos, steps, why, crossed };
+    for (let c = 0; c < crossed; c++) {
+      p.laps++;
+      const extra = fewest(p) ? rules.catchUp : 0;
+      p.coins += rules.passBonus + extra;
+      yield { ev: 'pass', player: p.i, bonus: rules.passBonus, extra, laps: p.laps, wait: true };
+    }
+  }
+
+  // A free gold star on one of the player's places. With no place to upgrade, a few coins instead.
+  function* freeStar(p) {
+    const open = canStar(p);
+    if (!open.length) {
+      p.coins += 2;
+      yield { ev: 'starnone', player: p.i, n: 2, wait: true };
+      return;
+    }
+    let k = open[0];
+    if (open.length > 1) {
+      const pick = yield { ev: 'pickstar', player: p.i, free: true, ask: { kind: 'pickstar', player: p.i,
+        options: open.map(x => ({ id: String(x), space: x })) } };
+      k = Number(pick);
+    }
+    state.star[k] = true;
+    yield { ev: 'star', player: p.i, space: k, free: true, wait: true };
+  }
+
+  function* land(p, depth = 0) {
+    const k = p.pos, s = BOARD[k];
+    yield { ev: 'land', player: p.i, space: k, type: s.type };
+    switch (s.type) {
+      case 'start':
+        p.coins += 1;
+        yield { ev: 'cheer', player: p.i, n: 1, wait: true };
+        break;
+      case 'gift':
+        p.coins += s.n;
+        yield { ev: 'gift', player: p.i, n: s.n, wait: true };
+        break;
+      case 'toll': {
+        const paid = pay(p, null, s.n);
+        yield { ev: 'toll', player: p.i, n: s.n, paid, wait: true };
+        break;
+      }
+      case 'star':
+        yield* freeStar(p);
+        break;
+      case 'card': {
+        const ci = draw();
+        const card = cards[ci];
+        yield { ev: 'card', player: p.i, card: ci, wait: true };
+        yield* applyCard(p, card, ci, depth);
+        break;
+      }
+      case 'place': {
+        const o = state.owner[k];
+        if (o === -1) {
+          if (p.coins < s.cost) {
+            yield { ev: 'cantbuy', player: p.i, space: k, cost: s.cost, wait: true };
+          } else {
+            const a = yield { ev: 'buyask', player: p.i, space: k, cost: s.cost, ask: { kind: 'buy', player: p.i, space: k, cost: s.cost,
+              options: [{ id: 'yes' }, { id: 'no' }] } };
+            if (a === 'yes') {
+              p.coins -= s.cost; state.owner[k] = p.i;
+              yield { ev: 'buy', player: p.i, space: k, cost: s.cost, both: ownsBoth(p.i, k), wait: true };
+            } else {
+              yield { ev: 'pass-on', player: p.i, space: k };
+            }
+          }
+        } else if (o === p.i) {
+          const price = starPrice(s, rules);
+          if (!state.star[k] && p.coins >= price) {
+            const a = yield { ev: 'starask', player: p.i, space: k, cost: price, ask: { kind: 'star', player: p.i, space: k, cost: price,
+              options: [{ id: 'yes' }, { id: 'no' }] } };
+            if (a === 'yes') {
+              p.coins -= price; state.star[k] = true;
+              yield { ev: 'star', player: p.i, space: k, free: false, cost: price, wait: true };
+            }
+          } else {
+            yield { ev: 'home', player: p.i, space: k, star: state.star[k], wait: true };
+          }
+        } else {
+          const owner = state.players[o];
+          const due = rentFor(k);
+          const paid = pay(p, owner, due);
+          yield { ev: 'rent', player: p.i, to: o, space: k, due, paid, both: ownsBoth(o, k), star: state.star[k], wait: true };
+        }
+        break;
+      }
+    }
+  }
+
+  function* applyCard(p, card, ci, depth) {
+    const others = state.players.filter(q => q !== p);
+    switch (card.fx) {
+      case 'gain':
+        p.coins += card.n;
+        yield { ev: 'gain', player: p.i, n: card.n, wait: true };
+        break;
+      case 'lose': {
+        const paid = pay(p, null, card.n);
+        yield { ev: 'lose', player: p.i, n: card.n, paid, wait: true };
+        break;
+      }
+      case 'gainAll': {
+        let got = 0;
+        for (const q of others) got += pay(q, p, card.n);
+        yield { ev: 'gainAll', player: p.i, n: card.n, got, wait: true };
+        break;
+      }
+      case 'loseAll': {
+        let gave = 0;
+        for (const q of others) gave += pay(p, q, card.n);
+        yield { ev: 'loseAll', player: p.i, n: card.n, gave, wait: true };
+        break;
+      }
+      case 'move':
+        yield* advance(p, card.n, 'card');
+        if (depth < 2) yield* land(p, depth + 1);
+        else { p.coins += 1; yield { ev: 'cheer', player: p.i, n: 1, wait: true }; }
+        break;
+      case 'start': {
+        yield* advance(p, SIZE - p.pos, 'card');
+        yield* land(p, depth + 1);
+        break;
+      }
+      case 'star':
+        yield* freeStar(p);
+        break;
+    }
+  }
+
+  function finish() {
+    state.over = true;
+    state.scores = state.players.map(p => ({
+      player: p.i, coins: p.coins,
+      places: mine(p).map(k => ({ space: k, cost: BOARD[k].cost, star: state.star[k], value: placeValue(k) })),
+      total: score(p),
+    }));
+    const best = Math.max(...state.scores.map(s => s.total));
+    state.winners = state.scores.filter(s => s.total === best).map(s => s.player);
+  }
+
+  function* run() {
+    const lastSeat = (first + n - 1) % n;
+    while (!state.over) {
+      const p = state.players[state.turn];
+      yield { ev: 'turn', player: p.i, ask: { kind: 'spin', player: p.i, options: [{ id: 'spin' }] } };
+      const roll = 1 + Math.floor(rng() * 6);
+      yield { ev: 'spin', player: p.i, n: roll };
+      yield* advance(p, roll, 'spin');
+      yield* land(p);
+      p.turns++; state.turns++;
+      // The game ends at the end of a round, so everyone has had the same number of turns.
+      const done = state.players.every(q => q.laps >= rules.laps);
+      if ((p.i === lastSeat && done) || state.turns >= rules.maxTurns) { finish(); break; }
+      state.turn = (state.turn + 1) % n;
+    }
+    yield { ev: 'end', scores: state.scores, winners: state.winners };
+  }
+
+  return { state, flow: run(), rules, theme, rentFor, placeValue, starPrice: k => starPrice(BOARD[k], rules), ownsBoth, partner, score };
+}
+
+return { SIZE, BOARD, PAIRS, DEFAULT_RULES, CARD_FX, create, starPrice };
+});

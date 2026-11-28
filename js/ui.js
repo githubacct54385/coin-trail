@@ -1,0 +1,661 @@
+// Screens, board, spinner, keys and the end of the game. The rules are in engine.js.
+(() => {
+'use strict';
+const THEMES = window.CT_THEMES;
+const THEME_ORDER = ['zoo', 'candy', 'park', 'space'];
+const COLORS = ['#e63946', '#1d6fd8', '#23995a', '#f08a00'];
+const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Orange'];
+const FAST = !!window.CT_FAST;               // tests: skip the waiting and the animation
+const AUTO = typeof window.CT_AUTO === 'number' ? window.CT_AUTO : null; // tests: how long a message waits
+const SIZE = CT.SIZE, BOARD = CT.BOARD;
+if (FAST) document.body.classList.add('fast');
+
+const $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return e;
+}
+const coins = n => `${n} coin${n === 1 ? '' : 's'}`;
+
+// ---------- settings (kept only while the page is open) ----------
+const cfg = {
+  theme: 'zoo', count: 2, laps: 4, pace: 'quick', first: 'random', autoRead: false,
+  players: [0, 1, 2, 3].map(i => ({ name: 'Player ' + (i + 1), token: i })),
+};
+const theme = () => THEMES[cfg.theme];
+let game = null, runId = 0, paused = false;
+let shown = { pos: [], coins: [] };
+let input = null;       // what the keyboard is answering right now
+let spoken = '';        // what Read aloud will say
+let mode = 'setup';     // for tests: setup, ask, ok, busy, end
+let lastCard = null;
+
+const sleepRaw = ms => new Promise(r => setTimeout(r, ms));
+async function sleep(ms) {
+  if (FAST) return;
+  await sleepRaw(ms);
+  while (paused) await sleepRaw(100);
+}
+
+// ---------- theme colors ----------
+function applyTheme(id) {
+  const t = THEMES[id], r = document.documentElement.style;
+  r.setProperty('--bg', t.colors.bg); r.setProperty('--panel', t.colors.panel);
+  r.setProperty('--ink', t.colors.ink); r.setProperty('--accent', t.colors.accent); r.setProperty('--line', t.colors.line);
+  document.body.dataset.theme = id;
+  Sound.setTheme(t);
+}
+
+// ---------- setup screen ----------
+function radio(label, items, value, onPick, key) {
+  const box = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
+  items.forEach((it, i) => {
+    const on = it.value === value;
+    const b = h('button', {
+      type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1',
+      class: 'segbtn' + (on ? ' on' : ''), 'data-k': key + '-' + it.value, title: it.title || '',
+      onclick: () => onPick(it.value),
+      onkeydown: e => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        onPick(items[(i + d + items.length) % items.length].value, key + '-' + items[(i + d + items.length) % items.length].value);
+      },
+    }, it.icon ? h('span', { class: 'ico' }, it.icon) : null, h('span', null, it.text));
+    box.append(b);
+  });
+  return box;
+}
+
+function renderSetup(focusKey) {
+  mode = 'setup';
+  const root = $('#setup');
+  root.hidden = false; $('#game').hidden = true; $('#end').hidden = true;
+  applyTheme(cfg.theme);
+  const t = theme();
+  root.replaceChildren();
+  const redo = k => () => renderSetup(k);
+  const pick = (setter, k) => (v, focus) => { setter(v); renderSetup(focus || k + '-' + v); };
+
+  root.append(
+    h('header', null,
+      h('h1', null, h('span', { class: 'big' }, t.emoji), ' Coin Trail'),
+      h('p', { class: 'tag' }, 'Buy places. Get rent. Be the richest!')),
+    h('section', null, h('h2', null, '1. Pick a place'),
+      radio('Theme', THEME_ORDER.map(id => ({ value: id, icon: THEMES[id].emoji, text: THEMES[id].name })), cfg.theme, pick(v => { cfg.theme = v; }, 'theme'), 'theme'),
+      h('p', { class: 'sub' }, t.tagline)),
+    h('section', null, h('h2', null, '2. Who plays?'),
+      radio('Number of players', [2, 3, 4].map(n => ({ value: n, text: n + ' players' })), cfg.count, pick(v => { cfg.count = v; }, 'count'), 'count'),
+      h('div', { id: 'prow' }, ...[...Array(cfg.count).keys()].map(i => playerRow(i, t)))),
+    h('section', null, h('h2', null, '3. Game'),
+      h('div', { class: 'opts' },
+        h('label', null, 'Laps around the board ',
+          h('span', { class: 'stepper' },
+            h('button', { type: 'button', 'aria-label': 'Fewer laps', 'data-k': 'lapsdown', onclick: () => { cfg.laps = Math.max(1, cfg.laps - 1); renderSetup('lapsdown'); } }, '−'),
+            h('output', { id: 'laps', 'aria-live': 'polite' }, String(cfg.laps)),
+            h('button', { type: 'button', 'aria-label': 'More laps', 'data-k': 'lapsup', onclick: () => { cfg.laps = Math.min(12, cfg.laps + 1); renderSetup('lapsup'); } }, '+'))),
+        h('label', null, 'Who goes first? ',
+          h('select', { id: 'first', 'data-k': 'first', onchange: e => { cfg.first = e.target.value === 'random' ? 'random' : Number(e.target.value); } },
+            h('option', { value: 'random', selected: cfg.first === 'random' }, '🎲 Spin to see'),
+            ...[...Array(cfg.count).keys()].map(i => h('option', { value: String(i), selected: cfg.first === i }, cfg.players[i].name || 'Player ' + (i + 1))))),
+        h('div', { class: 'row' }, h('span', null, 'Turns:'),
+          radio('Turn speed', [{ value: 'quick', text: 'Quick', title: 'Messages close by themselves' }, { value: 'calm', text: 'Calm', title: 'Every message waits for OK' }], cfg.pace, pick(v => { cfg.pace = v; }, 'pace'), 'pace')),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'autoread', 'data-k': 'autoread', checked: cfg.autoRead, disabled: !Sound.canSpeak, onchange: e => { cfg.autoRead = e.target.checked; } }), ' Read every message aloud'),
+        h('div', { class: 'row' }, soundButtons()))),
+    h('footer', null,
+      h('button', { type: 'button', class: 'primary', id: 'start', 'data-k': 'start', onclick: () => startGame(true) }, "Let's go! ", h('kbd', null, 'Enter')),
+      h('button', { type: 'button', id: 'how', 'data-k': 'how', onclick: () => openMenu('how') }, '❓ How to play'),
+      h('p', { id: 'err', role: 'alert' })));
+  if (focusKey) { const f = root.querySelector(`[data-k="${focusKey}"]`); if (f) f.focus(); }
+}
+
+function soundButtons() {
+  const m = h('button', { type: 'button', id: 'mute0', 'data-k': 'mute0', onclick: () => { Sound.unlock(); Sound.setMuted(!Sound.muted); } });
+  const mu = h('button', { type: 'button', id: 'music0', 'data-k': 'music0', onclick: () => { Sound.unlock(); Sound.setMusic(!Sound.musicOn); } });
+  const paint = () => {
+    m.textContent = Sound.muted ? '🔇 Sound is off' : '🔊 Sound is on';
+    mu.textContent = Sound.musicOn ? '🎵 Music is on' : '🎵 Music is off';
+  };
+  paint(); Sound.onChange(paint);
+  return [m, mu];
+}
+
+function playerRow(i, t) {
+  const used = cfg.players.slice(0, cfg.count).map(p => p.token);
+  const me = cfg.players[i];
+  return h('div', { class: 'prow', style: `--pc:${COLORS[i]}` },
+    h('span', { class: 'dot', title: COLOR_NAMES[i] }, COLOR_NAMES[i]),
+    h('input', {
+      type: 'text', value: me.name, maxlength: 12, 'aria-label': `Name for player ${i + 1}`, 'data-k': 'name' + i,
+      oninput: e => { me.name = e.target.value; const o = $('#first') && $('#first').options[i + 1]; if (o) o.textContent = me.name || 'Player ' + (i + 1); },
+    }),
+    h('div', { class: 'toks', role: 'radiogroup', 'aria-label': `Token for player ${i + 1}` },
+      t.tokens.map((tk, k) => {
+        const taken = used.includes(k) && me.token !== k;
+        return h('button', {
+          type: 'button', role: 'radio', class: 'tokbtn' + (me.token === k ? ' on' : ''), 'aria-checked': me.token === k ? 'true' : 'false',
+          'aria-label': tk.name + (taken ? ' (taken)' : ''), title: tk.name, disabled: taken, 'data-k': `tok${i}-${k}`,
+          onclick: () => { me.token = k; renderSetup(`tok${i}-${k}`); },
+        }, tk.emoji);
+      })));
+}
+
+// Make sure every player has a different token that fits the theme.
+function fixTokens() {
+  const used = new Set();
+  for (let i = 0; i < cfg.count; i++) {
+    let k = cfg.players[i].token;
+    if (used.has(k) || k >= 6) { k = [0, 1, 2, 3, 4, 5].find(x => !used.has(x)); cfg.players[i].token = k; }
+    used.add(k);
+  }
+}
+
+// ---------- the game screen ----------
+function cellPos(k) {
+  if (k <= 5) return [k, 0];
+  if (k <= 9) return [5, k - 5];
+  if (k <= 15) return [15 - k, 5];
+  return [0, 20 - k];
+}
+const SLOTS = [[-0.27, -0.27], [0.27, -0.27], [-0.27, 0.27], [0.27, 0.27]];
+function slot(k, i) {
+  const [c, r] = cellPos(k);
+  return [((c + 0.5 + SLOTS[i][0]) / 6) * 100, ((r + 0.5 + SLOTS[i][1]) / 6) * 100];
+}
+
+function buildBoard() {
+  const t = theme(), b = $('#board');
+  b.replaceChildren();
+  BOARD.forEach((s, k) => {
+    const [c, r] = cellPos(k), sp = t.spaces[k];
+    let sub = '';
+    if (s.type === 'place') sub = `🪙${s.cost}`;
+    else if (s.type === 'gift') sub = `+${s.n} 🪙`;
+    else if (s.type === 'toll') sub = `−${s.n} 🪙`;
+    else if (s.type === 'star') sub = 'Free ⭐';
+    else if (s.type === 'start') sub = 'START';
+    else if (s.type === 'card') sub = '?';
+    b.append(h('div', {
+      class: `cell ${s.type}`, id: 'cell' + k, 'data-i': k, style: `grid-column:${c + 1};grid-row:${r + 1};` + (s.type === 'place' ? `--pair:${t.pairColors[s.pair]}` : ''),
+    }, s.type === 'place' ? h('i', { class: 'strip' }) : null,
+      h('span', { class: 'cemo' }, sp.emoji), h('span', { class: 'cname' }, sp.name), h('span', { class: 'csub' }, sub),
+      h('b', { class: 'cstar', hidden: true }, '⭐'), h('b', { class: 'cown', hidden: true })));
+  });
+  game.state.players.forEach(p => {
+    const [x, y] = slot(0, p.i);
+    b.append(h('div', { class: 'tok', id: 'tok' + p.i, style: `left:${x}%;top:${y}%;--pc:${COLORS[p.i]}`, title: p.name }, t.tokens[p.token].emoji));
+  });
+}
+
+function paintCells() {
+  const st = game.state, t = theme();
+  BOARD.forEach((s, k) => {
+    if (s.type !== 'place') return;
+    const c = $('#cell' + k), o = st.owner[k];
+    c.style.setProperty('--oc', o >= 0 ? COLORS[o] : 'transparent');
+    c.classList.toggle('owned', o >= 0);
+    const ob = c.querySelector('.cown');
+    ob.hidden = o < 0; ob.textContent = o >= 0 ? t.tokens[st.players[o].token].emoji : '';
+    c.querySelector('.cstar').hidden = !st.star[k];
+    c.classList.toggle('both', o >= 0 && game.ownsBoth(o, k));
+    c.querySelector('.csub').textContent = o >= 0 ? `Rent ${game.rentFor(k)}` : `🪙${s.cost}`;
+  });
+}
+
+function renderPlayers(flash) {
+  const st = game.state, t = theme(), box = $('#players');
+  if (!box.children.length) {
+    st.players.forEach(p => box.append(h('div', { class: 'pcard', id: 'pc' + p.i, style: `--pc:${COLORS[p.i]}` },
+      h('div', { class: 'ptop' }, h('span', { class: 'ptok' }, t.tokens[p.token].emoji), h('span', { class: 'pname' }, p.name), h('span', { class: 'pturn' }, '◀ Turn')),
+      h('div', { class: 'pcoins' }, h('span', { class: 'coin' }, '🪙'), h('b', { class: 'cnum' }, '0')),
+      h('div', { class: 'pplaces' }))));
+  }
+  st.players.forEach(p => {
+    const c = $('#pc' + p.i);
+    c.classList.toggle('turn', st.turn === p.i && !st.over);
+    const num = c.querySelector('.cnum');
+    if (shown.coins[p.i] !== p.coins) {
+      const d = p.coins - (shown.coins[p.i] ?? p.coins);
+      num.textContent = p.coins; shown.coins[p.i] = p.coins;
+      if (d && flash) {
+        const f = h('span', { class: 'float ' + (d > 0 ? 'up' : 'down') }, (d > 0 ? '+' : '−') + Math.abs(d));
+        c.append(f); setTimeout(() => f.remove(), 1400);
+      }
+    }
+    const pl = c.querySelector('.pplaces');
+    pl.replaceChildren(...st.owner.map((o, k) => o === p.i
+      ? h('span', { class: 'chip' + (game.ownsBoth(p.i, k) ? ' both' : ''), title: t.spaces[k].name + (st.star[k] ? ' ⭐' : '') }, t.spaces[k].emoji, st.star[k] ? h('sup', null, '⭐') : null)
+      : null).filter(Boolean));
+  });
+  const lowest = Math.min(...st.players.map(p => p.laps));
+  $('#lapline').textContent = `Lap ${Math.min(game.rules.laps, lowest + 1)} of ${game.rules.laps} · Turn ${st.turns + 1}`;
+}
+
+function news(text) {
+  const n = $('#news');
+  n.prepend(h('p', null, text));
+  while (n.children.length > 5) n.lastChild.remove();
+}
+
+// ---------- the message and the buttons in the middle ----------
+function plain(text) {
+  return text.replace(/🪙\s?(\d+)/g, (m, n) => coins(Number(n))).replace(/[\p{Extended_Pictographic}️‍]/gu, '').replace(/\s+/g, ' ').trim();
+}
+function show({ emoji = '', title = '', line = '', note = '' }, buttons = []) {
+  $('#memo').textContent = emoji; $('#mtitle').textContent = title; $('#mline').textContent = line; $('#mnote').textContent = note;
+  $('#msg').classList.remove('pop'); void $('#msg').offsetWidth; $('#msg').classList.add('pop');
+  spoken = plain([title, line, note].filter(Boolean).join('. ') + (buttons.length ? '. ' + buttons.map(b => b.say || plain(b.label)).join('. Or. ') : '') + '.');
+  if (cfg.autoRead) Sound.speak(spoken);
+}
+function setChoices(buttons, selected = 0) {
+  const box = $('#choices');
+  box.replaceChildren(...buttons.map((b, i) => h('button', {
+    type: 'button', class: 'choice' + (i === selected ? ' sel' : '') + (b.big ? ' big' : ''), 'data-id': b.id, disabled: b.disabled,
+    onclick: () => choose(i),
+  }, h('kbd', null, String(i + 1)), h('span', { class: 'cl' }, b.label), b.sub ? h('small', null, b.sub) : null)));
+}
+function choose(i) {
+  if (!input || input.type !== 'ask') return;
+  const b = input.buttons[i];
+  if (!b || b.disabled) return;
+  const done = input.resolve; input = null;
+  Sound.sfx('click'); Sound.unlock();
+  $('#choices').replaceChildren(); mode = 'busy';
+  done(b.id);
+}
+function select(d) {
+  if (!input || input.type !== 'ask') return;
+  const n = input.buttons.length; input.sel = (input.sel + d + n) % n;
+  [...$('#choices').children].forEach((c, i) => c.classList.toggle('sel', i === input.sel));
+}
+
+function ask(buttons, hint) {
+  return new Promise(resolve => {
+    input = { type: 'ask', buttons, sel: 0, resolve };
+    setChoices(buttons, 0); mode = 'ask';
+    $('#hint').textContent = hint;
+    const f = $('#choices .choice'); if (f) f.focus({ preventScroll: true });
+  });
+}
+function okWait(textLen) {
+  return new Promise(resolve => {
+    let done = false, timer = null;
+    const go = () => { if (done) return; done = true; clearTimeout(timer); input = null; $('#choices').replaceChildren(); mode = 'busy'; resolve(); };
+    input = { type: 'ok', go };
+    setChoices([{ id: 'ok', label: 'OK ✓' }], 0);
+    $('#choices .choice').onclick = () => { Sound.unlock(); go(); };
+    mode = 'ok';
+    $('#hint').textContent = 'Press Space or Enter';
+    const auto = AUTO != null ? AUTO : cfg.pace === 'quick' ? 2200 + textLen * 35 : null;
+    if (auto != null) {
+      const tick = () => {
+        if (done) return;
+        if (paused || Sound.speaking()) { timer = setTimeout(tick, 250); return; }
+        go();
+      };
+      timer = setTimeout(tick, auto);
+    }
+    const f = $('#choices .choice'); if (f) f.focus({ preventScroll: true });
+  });
+}
+
+// ---------- spinner ----------
+const WEDGE = ['#ff6b6b', '#ffb84d', '#ffe14d', '#6fd08c', '#59b6ff', '#b58cff'];
+function buildSpinner() {
+  const svg = $('#spinner'), ns = 'http://www.w3.org/2000/svg';
+  svg.replaceChildren();
+  const g = document.createElementNS(ns, 'g'); g.id = 'wheel';
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i * 60 - 90) * Math.PI / 180, a1 = ((i + 1) * 60 - 90) * Math.PI / 180, C = 112, R = 86;
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', `M100 ${C} L${100 + R * Math.cos(a0)} ${C + R * Math.sin(a0)} A${R} ${R} 0 0 1 ${100 + R * Math.cos(a1)} ${C + R * Math.sin(a1)} Z`);
+    p.setAttribute('fill', WEDGE[i]); p.setAttribute('stroke', '#fff'); p.setAttribute('stroke-width', '3');
+    g.append(p);
+    const am = ((i * 60 + 30) - 90) * Math.PI / 180;
+    const tx = document.createElementNS(ns, 'text');
+    tx.setAttribute('x', 100 + 58 * Math.cos(am)); tx.setAttribute('y', 112 + 58 * Math.sin(am) + 9);
+    tx.setAttribute('text-anchor', 'middle'); tx.setAttribute('font-size', '26'); tx.setAttribute('font-weight', '800'); tx.setAttribute('fill', '#2b2b2b');
+    tx.textContent = String(i + 1); g.append(tx);
+  }
+  svg.append(g);
+  const pin = document.createElementNS(ns, 'path');
+  pin.setAttribute('d', 'M100 30 L86 4 L114 4 Z'); pin.setAttribute('fill', '#222'); pin.setAttribute('stroke', '#fff'); pin.setAttribute('stroke-width', '2');
+  svg.append(pin);
+}
+let wheelAngle = 0;
+async function spinTo(n) {
+  const wheel = $('#wheel'), center = (n - 1) * 60 + 30;
+  wheelAngle = wheelAngle - (wheelAngle % 360) + 360 * 3 + (360 - center);
+  wheel.style.transition = FAST ? 'none' : 'transform 1.7s cubic-bezier(.15,.7,.2,1)';
+  wheel.style.transform = `rotate(${wheelAngle}deg)`;
+  Sound.sfx('spin');
+  await sleep(1800);
+  $('#spinnum').textContent = n; $('#spinnum').classList.remove('hit'); void $('#spinnum').offsetWidth; $('#spinnum').classList.add('hit');
+}
+
+// ---------- describing what happened ----------
+function describe(it) {
+  const st = game.state, t = theme(), P = i => st.players[i].name, S = k => t.spaces[k];
+  const me = it.player != null ? P(it.player) : '';
+  switch (it.ev) {
+    case 'pass': return { emoji: '🏁', title: `${me} passes ${S(0).name}!`, line: `Get ${coins(it.bonus)}.`, note: it.extra ? `Bonus! ${coins(it.extra)} more for the fewest coins.` : '', sfx: 'coin' };
+    case 'cheer': return { emoji: S(0).emoji, title: `${me} is at ${S(0).name}!`, line: `Get ${coins(it.n)}.`, sfx: 'coin' };
+    case 'gift': return { emoji: S(st.players[it.player].pos).emoji, title: S(st.players[it.player].pos).name + '!', line: `${me} gets ${coins(it.n)}.`, sfx: 'coin' };
+    case 'toll': return { emoji: S(st.players[it.player].pos).emoji, title: S(st.players[it.player].pos).name + '!', line: `${me} pays ${coins(it.paid)}.`, note: it.paid < it.n ? 'Not enough coins. Pay what you have.' : '', sfx: 'pay' };
+    case 'cantbuy': return { emoji: '😬', title: `${me} cannot buy ${S(it.space).name}`, line: `It costs ${coins(it.cost)}.`, sfx: 'bump' };
+    case 'buy': return { emoji: S(it.space).emoji, title: `${me} got ${S(it.space).name}!`, line: it.both ? 'Now you own both. Rent is double!' : `Rent is ${coins(game.rentFor(it.space))}.`, sfx: 'buy' };
+    case 'rent': return { emoji: S(it.space).emoji, title: `${me} pays ${coins(it.paid)} to ${P(it.to)}`, line: `${S(it.space).name} is ${P(it.to)}'s place.`,
+      note: [it.paid < it.due ? `Rent is ${coins(it.due)}. ${me} only has ${coins(it.paid)}.` : '', it.both ? 'Pair: rent x2!' : '', it.star ? '⭐ Star: rent x2!' : ''].filter(Boolean).join(' '), sfx: 'pay' };
+    case 'home': return { emoji: S(it.space).emoji, title: `${me} is at home!`, line: `${S(it.space).name} is your place.` + (it.star ? ' It has a gold star.' : ''), sfx: 'tick' };
+    case 'star': return it.free
+      ? { emoji: '⭐', title: `Free star for ${S(it.space).name}!`, line: `${me}'s rent there is double now.`, sfx: 'star' }
+      : { emoji: '⭐', title: `${S(it.space).name} gets a star!`, line: `${me} paid ${coins(it.cost)}. Rent is double now.`, sfx: 'star' };
+    case 'starnone': return { emoji: '⭐', title: 'No place for a star', line: `${me} gets ${coins(it.n)} instead.`, sfx: 'coin' };
+    case 'gain': return { emoji: lastCard.emoji, title: lastCard.text, line: `${me} gets ${coins(it.n)}.`, sfx: 'coin' };
+    case 'lose': return { emoji: lastCard.emoji, title: lastCard.text, line: `${me} pays ${coins(it.paid)}.`, note: it.paid < it.n ? 'Not enough coins. Pay what you have.' : '', sfx: 'pay' };
+    case 'gainAll': return { emoji: lastCard.emoji, title: lastCard.text, line: `Each pal pays ${me} ${coins(it.n)}.`, note: `${me} gets ${coins(it.got)}.`, sfx: 'coin' };
+    case 'loseAll': return { emoji: lastCard.emoji, title: lastCard.text, line: `${me} pays each pal ${coins(it.n)}.`, note: it.gave < it.n * (st.n - 1) ? 'Not enough coins. Pay what you have.' : '', sfx: 'pay' };
+    default: return null;
+  }
+}
+const cardLine = c => ({
+  move: `Go ahead ${c.n} spaces.`, start: `Go to ${theme().spaces[0].name}.`, star: 'Get a free gold star.',
+}[c.fx]);
+
+// ---------- one turn at a time ----------
+async function moveToken(it) {
+  const tk = $('#tok' + it.player), n = it.steps;
+  let k = it.from;
+  for (let s = 0; s < n; s++) {
+    k = (k + 1) % SIZE;
+    const [x, y] = slot(k, it.player);
+    tk.style.left = x + '%'; tk.style.top = y + '%';
+    tk.classList.remove('hop'); void tk.offsetWidth; tk.classList.add('hop');
+    Sound.sfx('step');
+    await sleep(230);
+  }
+  shown.pos[it.player] = it.to;
+}
+function highlight(k) {
+  document.querySelectorAll('.cell.active').forEach(c => c.classList.remove('active'));
+  if (k != null) $('#cell' + k).classList.add('active');
+}
+function showWho(i) {
+  const p = game.state.players[i], t = theme();
+  $('#who').replaceChildren(h('span', { class: 'wtok', style: `--pc:${COLORS[i]}` }, t.tokens[p.token].emoji), h('span', null, `${p.name}'s turn`));
+  $('#who').style.setProperty('--pc', COLORS[i]);
+}
+
+async function handle(it, myRun) {
+  const st = game.state, t = theme();
+  switch (it.ev) {
+    case 'turn': {
+      highlight(null); renderPlayers(false); showWho(it.player);
+      $('#spinnum').textContent = '';
+      show({ emoji: '🎲', title: 'Spin the wheel!', line: 'Press Space or the big button.' }, [{ label: 'Spin!' }]);
+      const a = await ask([{ id: 'spin', label: '🎲 Spin!', big: true }], 'Press Space');
+      return a;
+    }
+    case 'spin':
+      show({ emoji: '🎲', title: `${st.players[it.player].name} spins…`, line: '' });
+      await spinTo(it.n);
+      show({ emoji: '🎲', title: `A ${it.n}!`, line: `Move ${it.n} ${it.n === 1 ? 'space' : 'spaces'}.` });
+      await sleep(500);
+      return;
+    case 'move':
+      await moveToken(it);
+      return;
+    case 'land':
+      if (BOARD[it.space].type !== 'card') lastCard = null;
+      highlight(it.space); renderPlayers(true); paintCells();
+      await sleep(200);
+      return;
+    case 'card': {
+      lastCard = t.cards[it.card];
+      Sound.sfx('card');
+      const c = lastCard;
+      if (c.fx === 'move' || c.fx === 'start' || c.fx === 'star') {
+        show({ emoji: c.emoji, title: c.text, line: cardLine(c) });
+        news(`${st.players[it.player].name}: ${c.text}`);
+        await okWait((c.text + cardLine(c)).length);
+      } else { show({ emoji: c.emoji, title: c.text, line: '…' }); await sleep(500); }
+      return;
+    }
+    case 'pass-on':
+      return;
+    case 'buyask': {
+      const s = BOARD[it.space], sp = t.spaces[it.space], me = st.players[it.player];
+      const both = game.state.owner[game.partner(it.space)] === it.player;
+      show({ emoji: sp.emoji, title: `Buy ${sp.name}?`, line: `It costs ${coins(it.cost)}. Rent is ${coins(s.rent)}.`, note: both ? 'You own the pair, so rent is double!' : 'Own both of a pair for double rent.' },
+        [{ label: `Buy for ${coins(it.cost)}` }, { label: 'No thanks' }]);
+      return ask([{ id: 'yes', label: `✅ Buy`, sub: `${coins(it.cost)}` }, { id: 'no', label: '❌ No thanks' }], 'Press 1 to buy or 2 for no thanks');
+    }
+    case 'starask': {
+      const sp = t.spaces[it.space];
+      show({ emoji: '⭐', title: `Add a gold star to ${sp.name}?`, line: `It costs ${coins(it.cost)}. Rent will be double!` }, [{ label: 'Add a star' }, { label: 'No thanks' }]);
+      return ask([{ id: 'yes', label: '⭐ Add star', sub: coins(it.cost) }, { id: 'no', label: '❌ No thanks' }], 'Press 1 for a star or 2 for no thanks');
+    }
+    case 'pickstar': {
+      show({ emoji: '⭐', title: 'Pick a place for a free star', line: lastCard && it.free ? lastCard.text : '' }, []);
+      const btns = it.ask.options.map(o => ({ id: o.id, label: t.spaces[o.space].emoji + ' ' + t.spaces[o.space].name, say: t.spaces[o.space].name }));
+      return ask(btns, 'Use the arrows and Enter, or press a number');
+    }
+    default: {
+      const d = describe(it);
+      if (!d) return;
+      show(d);
+      if (d.sfx) Sound.sfx(d.sfx);
+      renderPlayers(true); paintCells();
+      news(`${d.title}${/[.!?]$/.test(d.title) ? '' : '.'} ${d.line}`);
+      if (it.ev === 'pass' || it.wait) await okWait((d.title + d.line + d.note).length);
+      return;
+    }
+  }
+}
+
+async function loop(myRun) {
+  let answer;
+  while (myRun === runId) {
+    const r = game.flow.next(answer); answer = undefined;
+    if (r.done) break;
+    const it = r.value;
+    if (it.ev === 'end') { await showEnd(it, myRun); return; }
+    answer = await handle(it, myRun);
+    if (myRun !== runId) return;
+    renderPlayers(true); paintCells();
+  }
+}
+
+function startGame(fromSetup) {
+  fixTokens();
+  const names = cfg.players.slice(0, cfg.count).map((p, i) => ({ name: (p.name || '').trim() || 'Player ' + (i + 1), token: p.token }));
+  const dup = new Set(names.map(n => n.name.toLowerCase()));
+  if (dup.size !== names.length) { const e = $('#err'); if (e) e.textContent = 'Each player needs a different name.'; return; }
+  Sound.unlock(); Sound.setTheme(theme()); Sound.startMusic();
+  applyTheme(cfg.theme);
+  const seed = Math.random;
+  let first = cfg.first === 'random' ? Math.floor(Math.random() * cfg.count) : Math.min(cfg.first, cfg.count - 1);
+  game = CT.create({ players: names, theme: theme(), laps: cfg.laps, first }, seed);
+  window.__ct.game = game;
+  runId++; const myRun = runId;
+  paused = false; input = null; lastCard = null; wheelAngle = 0;
+  shown = { pos: names.map(() => 0), coins: [] };
+  $('#setup').hidden = true; $('#end').hidden = true; $('#game').hidden = false;
+  $('#players').replaceChildren(); $('#news').replaceChildren(); $('#choices').replaceChildren();
+  buildBoard(); buildSpinner(); paintCells(); renderPlayers(false); paintTools();
+  $('#spinnum').textContent = '';
+  show({ emoji: theme().emoji, title: `${names[first].name} goes first!`, line: `${theme().name} time. Have fun!` });
+  news(`${names[first].name} goes first.`);
+  mode = 'busy';
+  setTimeout(() => loop(myRun), FAST ? 0 : 900);
+}
+
+// ---------- the end ----------
+async function showEnd(it, myRun) {
+  const st = game.state, t = theme(), root = $('#end');
+  mode = 'busy'; input = null; highlight(null); renderPlayers(false);
+  Sound.stopMusic();
+  let skip = false;
+  const wait = async ms => { if (!skip) await sleep(ms); };
+  root.replaceChildren();
+  root.hidden = false;
+  const head = h('h1', null, '🏁 Counting the coins!');
+  const cols = h('div', { class: 'ecols' });
+  const foot = h('div', { class: 'efoot' });
+  root.append(head, cols, foot, h('p', { class: 'hintline' }, 'Press Enter to skip'));
+  const colEls = st.scores.map(s => {
+    const p = st.players[s.player];
+    const col = h('div', { class: 'ecol', id: 'ecol' + s.player, style: `--pc:${COLORS[s.player]}` },
+      h('div', { class: 'etop' }, h('span', { class: 'ptok' }, t.tokens[p.token].emoji), h('b', null, p.name)),
+      h('div', { class: 'erows' }),
+      h('div', { class: 'etotal' }, h('span', null, 'Total'), h('b', { class: 'tnum' }, '0')));
+    cols.append(col); return col;
+  });
+  window.__ct.endSkip = () => { skip = true; };
+  mode = 'end-anim';
+  const run = Array(st.n).fill(0);
+  const bump = (i, add) => {
+    run[i] += add;
+    colEls[i].querySelector('.tnum').textContent = run[i];
+  };
+  const addRow = (i, emoji, label, val, extra) => {
+    const rows = colEls[i].querySelector('.erows');
+    rows.append(h('div', { class: 'erow' + (extra ? ' ' + extra : '') }, h('span', null, emoji + ' ' + label), h('b', null, '+' + val)));
+    Sound.sfx(extra === 'star' ? 'star' : 'coin');
+  };
+  await wait(500);
+  // Coins first, then each place.
+  for (const s of st.scores) { addRow(s.player, '🪙', 'Coins', s.coins); bump(s.player, s.coins); }
+  await wait(900);
+  const most = Math.max(...st.scores.map(s => s.places.length));
+  for (let k = 0; k < most; k++) {
+    for (const s of st.scores) {
+      const pl = s.places[k]; if (!pl) continue;
+      addRow(s.player, t.spaces[pl.space].emoji, t.spaces[pl.space].name + (pl.star ? ' ⭐' : ''), pl.value, pl.star ? 'star' : '');
+      bump(s.player, pl.value);
+    }
+    await wait(600);
+  }
+  await wait(600);
+  head.textContent = '🏆 The winner!';
+  const wins = it.winners.map(i => st.players[i]);
+  colEls.forEach((c, i) => c.classList.toggle('win', it.winners.includes(i)));
+  const msg = wins.length === 1 ? `${wins[0].name} wins with ${st.scores[wins[0].i].total}!` : `A tie! ${wins.map(w => w.name).join(' and ')} win with ${st.scores[wins[0].i].total}!`;
+  foot.append(h('h2', { id: 'winner' }, msg));
+  spoken = plain(msg); if (cfg.autoRead) Sound.speak(spoken);
+  Sound.sfx('win');
+  for (let i = 0; i < 24; i++) root.append(h('i', { class: 'confetti', style: `left:${Math.random() * 100}%;animation-delay:${Math.random() * 1.5}s;background:${WEDGE[i % 6]}` }));
+  foot.append(
+    h('button', { type: 'button', class: 'primary', id: 'again', onclick: () => { Sound.unlock(); startGame(false); } }, '🔁 Play again ', h('kbd', null, 'Enter')),
+    h('button', { type: 'button', id: 'change', onclick: () => { runId++; renderSetup('start'); } }, '👥 New players'));
+  mode = 'end';
+  $('#again').focus();
+}
+
+// ---------- menu (pause and how to play) ----------
+function openMenu(kind) {
+  const o = $('#overlay'), m = $('#menu');
+  paused = true; Sound.stopSpeaking();
+  const close = () => { o.hidden = true; paused = false; if (game && mode !== 'setup' && mode !== 'end') Sound.startMusic(); const f = input && $('#choices .choice'); if (f) f.focus(); };
+  m.replaceChildren();
+  if (kind === 'how') {
+    m.append(h('h2', null, '❓ How to play'),
+      h('ol', { class: 'how' },
+        h('li', null, '🎲 Spin the wheel. Move that many spaces.'),
+        h('li', null, '🏠 Land on a place nobody owns? You can buy it.'),
+        h('li', null, '🪙 Land on a place that is owned? Pay rent to its owner.'),
+        h('li', null, '👫 Own both places of a pair? Rent is double!'),
+        h('li', null, '⭐ A gold star on a place makes its rent double again.'),
+        h('li', null, '🎁 Surprise spaces give you a card.'),
+        h('li', null, '🏁 Pass Start to get coins. The player with the fewest coins gets a bonus.'),
+        h('li', null, '🏆 After the last lap, the most coins plus places wins!'),
+        h('li', null, '😊 Nobody goes out. If you cannot pay, pay what you have.')),
+      h('p', { class: 'keys' }, 'Keys: Space or Enter = go, 1 2 3 = pick, arrows = move, R = read aloud, M = sound, N = music, Esc = pause'),
+      h('button', { type: 'button', class: 'primary', id: 'closemenu', onclick: close }, 'OK'));
+    spoken = 'Spin the wheel and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. After the last lap, the most coins and places wins.';
+  } else {
+    m.append(h('h2', null, '⏸️ Paused'),
+      h('button', { type: 'button', class: 'primary', id: 'resume', onclick: close }, '▶️ Go on'),
+      h('button', { type: 'button', onclick: () => { close(); setTimeout(() => openMenu('how'), 0); } }, '❓ How to play'),
+      h('button', { type: 'button', id: 'pmute', onclick: () => { Sound.unlock(); Sound.setMuted(!Sound.muted); pm(); } }),
+      h('button', { type: 'button', id: 'pmusic', onclick: () => { Sound.unlock(); Sound.setMusic(!Sound.musicOn); pm(); } }),
+      h('button', { type: 'button', id: 'quit', onclick: () => { o.hidden = true; paused = false; runId++; Sound.stopMusic(); renderSetup('start'); } }, '🏠 Stop and start over'));
+    const pm = () => { $('#pmute').textContent = Sound.muted ? '🔇 Sound is off' : '🔊 Sound is on'; $('#pmusic').textContent = Sound.musicOn ? '🎵 Music is on' : '🎵 Music is off'; };
+    pm();
+  }
+  o.hidden = false;
+  m._close = close;
+  (m.querySelector('.primary') || m.querySelector('button')).focus();
+}
+const menuOpen = () => !$('#overlay').hidden;
+
+function paintTools() {
+  const mb = $('#mutebtn'), mu = $('#musicbtn'), rb = $('#readbtn');
+  mb.innerHTML = (Sound.muted ? '🔇 Sound off' : '🔊 Sound') + ' <kbd>M</kbd>';
+  mu.innerHTML = (Sound.musicOn ? '🎵 Music' : '🎵 Music off') + ' <kbd>N</kbd>';
+  rb.disabled = !Sound.canSpeak;
+}
+
+function readAloud() {
+  if (Sound.speaking()) { Sound.stopSpeaking(); return; }
+  Sound.unlock();
+  Sound.speak(spoken);
+}
+
+// ---------- keys ----------
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' && e.target.type === 'text';
+  const k = e.key;
+  if (mode === 'setup') {
+    if (menuOpen()) { if (k === 'Escape' || k === 'Enter' && tag !== 'button') { $('#menu')._close(); e.preventDefault(); } return; }
+    if (typing) { if (k === 'Enter') { e.preventDefault(); startGame(true); } return; }
+    if (tag === 'select') return;
+    if (k === 'Enter' && tag !== 'button') { e.preventDefault(); startGame(true); }
+    if (k === 'm' || k === 'M') { Sound.unlock(); Sound.setMuted(!Sound.muted); }
+    if (k === 'n' || k === 'N') { Sound.unlock(); Sound.setMusic(!Sound.musicOn); }
+    return;
+  }
+  if (menuOpen()) {
+    if (k === 'Escape') { $('#menu')._close(); e.preventDefault(); }
+    if (k === 'r' || k === 'R') readAloud();
+    return;
+  }
+  if (k === 'Escape' || k === 'p' || k === 'P') { e.preventDefault(); if (mode !== 'end' && mode !== 'end-anim') openMenu('pause'); return; }
+  if (k === 'r' || k === 'R') { readAloud(); return; }
+  if (k === 'm' || k === 'M') { Sound.unlock(); Sound.setMuted(!Sound.muted); return; }
+  if (k === 'n' || k === 'N') { Sound.unlock(); Sound.setMusic(!Sound.musicOn); return; }
+  if (mode === 'end-anim') { if (k === 'Enter' || k === ' ') { e.preventDefault(); window.__ct.endSkip && window.__ct.endSkip(); } return; }
+  if (mode === 'end') { if (k === 'Enter' && tag !== 'button') { e.preventDefault(); Sound.unlock(); startGame(false); } return; }
+  if (!input) return;
+  if (input.type === 'ok') { if (k === 'Enter' || k === ' ') { e.preventDefault(); Sound.unlock(); input.go(); } return; }
+  if (input.type === 'ask') {
+    if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); select(1); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); select(-1); }
+    else if (k === 'Enter' || k === ' ') { e.preventDefault(); choose(input.sel); }
+    else if (/^[1-9]$/.test(k)) { e.preventDefault(); choose(Number(k) - 1); }
+  }
+});
+
+// ---------- buttons on the game screen ----------
+$('#readbtn').onclick = readAloud;
+$('#mutebtn').onclick = () => { Sound.unlock(); Sound.setMuted(!Sound.muted); };
+$('#musicbtn').onclick = () => { Sound.unlock(); Sound.setMusic(!Sound.musicOn); };
+$('#pausebtn').onclick = () => { if (mode !== 'end' && mode !== 'end-anim') openMenu('pause'); };
+Sound.onChange(() => { if (game) paintTools(); });
+
+// A hook for the tests. It only reads what is on screen.
+window.__ct = { get mode() { return mode; }, get paused() { return paused; }, game: null, cfg,
+  get q() { return input && input.type === 'ask' ? { buttons: input.buttons.map(b => ({ id: b.id, off: !!b.disabled })) } : null; } };
+
+renderSetup();
+})();

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coin Trail</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="setup" class="screen"></div>
+<div id="game" class="screen" hidden>
+ <main>
+  <div id="boardwrap">
+   <div id="board" role="img" aria-label="The game board with 20 spaces"></div>
+   <div id="stage">
+    <div id="who"></div>
+    <div id="spinwrap"><svg id="spinner" viewBox="0 0 200 204" aria-hidden="true"></svg><div id="spinnum" aria-hidden="true"></div></div>
+    <div id="msg" aria-live="polite"><div id="memo"></div><h2 id="mtitle"></h2><p id="mline"></p><p id="mnote"></p></div>
+    <div id="choices"></div>
+    <div id="hint"></div>
+   </div>
+  </div>
+ </main>
+ <aside>
+  <div class="tools">
+   <button id="readbtn" title="Read aloud">🗣️ Read <kbd>R</kbd></button>
+   <button id="mutebtn"></button>
+   <button id="musicbtn"></button>
+   <button id="pausebtn" title="Pause">⏸️ <kbd>Esc</kbd></button>
+  </div>
+  <div id="lapline"></div>
+  <div id="players"></div>
+  <div id="news" aria-live="off"></div>
+ </aside>
+</div>
+<div id="overlay" hidden><div class="panel" id="menu" role="dialog" aria-modal="true"></div></div>
+<div id="end" class="screen" hidden></div>
+<script src="themes/zoo.js"></script>
+<script src="themes/candy.js"></script>
+<script src="themes/park.js"></script>
+<script src="themes/space.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
