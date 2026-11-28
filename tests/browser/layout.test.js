@@ -12,7 +12,7 @@ const inView = (page, sel) => page.evaluate(s => {
   return r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1 && r.width > 0 && r.height > 0;
 }, sel);
 
-for (const [width, height] of [[1280, 720], [1280, 800], [1024, 768], [1440, 900]]) {
+for (const [width, height] of [[1280, 720], [1280, 800], [1024, 768], [1024, 600], [1440, 900]]) {
   test(`the first screen fits in ${width} x ${height}, with Let's go in view`, async () => {
     const { page, errors } = await open(browser, { width, height });
     for (const theme of ['zoo', 'space']) {
