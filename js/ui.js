@@ -27,7 +27,7 @@ const coins = n => `${n} coin${n === 1 ? '' : 's'}`;
 
 // ---------- settings (kept only while the page is open) ----------
 const cfg = {
-  theme: 'zoo', count: 2, laps: 4, pace: 'quick', first: 'random', autoRead: false,
+  theme: 'zoo', count: 2, laps: 5, pace: 'quick', first: 'random', autoRead: false,
   players: [0, 1, 2, 3].map(i => ({ name: 'Player ' + (i + 1), token: i })),
 };
 const theme = () => THEMES[cfg.theme];
@@ -159,16 +159,17 @@ function fixTokens() {
 }
 
 // ---------- the game screen ----------
+// A ring of 32 spaces on a 9 x 9 grid. The corners are 0 (Start), 8 (jail), 16 (rest) and 24 (go to jail).
 function cellPos(k) {
-  if (k <= 5) return [k, 0];
-  if (k <= 9) return [5, k - 5];
-  if (k <= 15) return [15 - k, 5];
-  return [0, 20 - k];
+  if (k <= 8) return [k, 0];
+  if (k <= 15) return [8, k - 8];
+  if (k <= 24) return [24 - k, 8];
+  return [0, 32 - k];
 }
-const SLOTS = [[-0.27, -0.27], [0.27, -0.27], [-0.27, 0.27], [0.27, 0.27]];
+const SLOTS = [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
 function slot(k, i) {
   const [c, r] = cellPos(k);
-  return [((c + 0.5 + SLOTS[i][0]) / 6) * 100, ((r + 0.5 + SLOTS[i][1]) / 6) * 100];
+  return [((c + 0.5 + SLOTS[i][0]) / 9) * 100, ((r + 0.5 + SLOTS[i][1]) / 9) * 100];
 }
 
 function buildBoard() {
@@ -182,6 +183,8 @@ function buildBoard() {
     else if (s.type === 'toll') sub = `−${s.n} 🪙`;
     else if (s.type === 'star') sub = 'Free ⭐';
     else if (s.type === 'start') sub = 'START';
+    else if (s.type === 'jail') sub = 'JAIL';
+    else if (s.type === 'gojail') sub = 'To jail!';
     else if (s.type === 'card') sub = '?';
     b.append(h('div', {
       class: `cell ${s.type}`, id: 'cell' + k, 'data-i': k, style: `grid-column:${c + 1};grid-row:${r + 1};` + (s.type === 'place' ? `--pair:${t.pairColors[s.pair]}` : ''),
@@ -197,6 +200,7 @@ function buildBoard() {
 
 function paintCells() {
   const st = game.state, t = theme();
+  st.players.forEach(p => { const tk = $('#tok' + p.i); if (tk) tk.classList.toggle('jailed', p.inJail); });
   BOARD.forEach((s, k) => {
     if (s.type !== 'place') return;
     const c = $('#cell' + k), o = st.owner[k];
@@ -216,6 +220,7 @@ function renderPlayers(flash) {
     st.players.forEach(p => box.append(h('div', { class: 'pcard', id: 'pc' + p.i, style: `--pc:${COLORS[p.i]}` },
       h('div', { class: 'ptop' }, h('span', { class: 'ptok' }, t.tokens[p.token].emoji), h('span', { class: 'pname' }, p.name), h('span', { class: 'pturn' }, '◀ Turn')),
       h('div', { class: 'pcoins' }, h('span', { class: 'coin' }, '🪙'), h('b', { class: 'cnum' }, '0')),
+      h('div', { class: 'pjail' }),
       h('div', { class: 'pplaces' }))));
   }
   st.players.forEach(p => {
@@ -230,6 +235,9 @@ function renderPlayers(flash) {
         c.append(f); setTimeout(() => f.remove(), 1400);
       }
     }
+    const pj = c.querySelector('.pjail');
+    pj.textContent = p.inJail ? `🔒 In jail: ${p.tries} of ${game.rules.jailTries} tries` : '';
+    c.classList.toggle('jailed', p.inJail);
     const pl = c.querySelector('.pplaces');
     pl.replaceChildren(...st.owner.map((o, k) => o === p.i
       ? h('span', { class: 'chip' + (game.ownsBoth(p.i, k) ? ' both' : ''), title: t.spaces[k].name + (st.star[k] ? ' ⭐' : '') }, t.spaces[k].emoji, st.star[k] ? h('sup', null, '⭐') : null)
@@ -307,45 +315,51 @@ function okWait(textLen) {
   });
 }
 
-// ---------- the die ----------
-// One six-sided die made of six CSS faces. It tumbles, lands on the number, and shows it.
+// ---------- the dice ----------
+// Two six-sided dice, each made of six CSS faces. They tumble, land on their numbers, and show them.
 const CONFETTI = ['#ff6b6b', '#ffb84d', '#ffe14d', '#6fd08c', '#59b6ff', '#b58cff'];
 const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 // Which turn brings each face to the front. Opposite faces add up to 7.
 const FACE = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
 const FACE_AT = { 1: 'rotateY(0deg) translateZ(var(--h))', 6: 'rotateY(180deg) translateZ(var(--h))', 3: 'rotateY(90deg) translateZ(var(--h))',
   4: 'rotateY(-90deg) translateZ(var(--h))', 2: 'rotateX(90deg) translateZ(var(--h))', 5: 'rotateX(-90deg) translateZ(var(--h))' };
-function buildDie() {
-  const die = $('#die');
-  die.replaceChildren();
-  for (let n = 1; n <= 6; n++) {
-    const face = h('div', { class: 'face f' + n, style: `transform:${FACE_AT[n]}` });
-    for (let i = 0; i < 9; i++) face.append(h('i', { class: PIPS[n].includes(i) ? 'pip' : 'gap' }));
-    die.append(face);
+let dieAngles = [];
+function buildDice() {
+  const wrap = $('#diewrap');
+  wrap.replaceChildren();
+  dieAngles = [];
+  for (let d = 0; d < 2; d++) {
+    const die = h('div', { class: 'die', id: 'die' + (d + 1) });
+    for (let n = 1; n <= 6; n++) {
+      const face = h('div', { class: 'face f' + n, style: `transform:${FACE_AT[n]}` });
+      for (let i = 0; i < 9; i++) face.append(h('i', { class: PIPS[n].includes(i) ? 'pip' : 'gap' }));
+      die.append(face);
+    }
+    dieAngles.push([-22 + d * 10, 28 - d * 40]); // a resting tilt, so the sides can be seen
+    die.style.transition = 'none';
+    die.style.transform = `rotateX(${dieAngles[d][0]}deg) rotateY(${dieAngles[d][1]}deg)`;
+    wrap.append(h('div', { class: 'dslot' }, h('div', { class: 'shadow' }), h('div', { class: 'dhop', style: `animation-delay:${d * 90}ms` }, die)));
   }
-  dieX = -22; dieY = 28; // a resting tilt, so the sides can be seen
-  die.style.transition = 'none';
-  die.style.transform = `rotateX(${dieX}deg) rotateY(${dieY}deg)`;
+  wrap.dataset.value = '';
 }
-let dieX = 0, dieY = 0;
-async function rollTo(n) {
-  const die = $('#die'), wrap = $('#diewrap');
-  const [fx, fy] = FACE[n];
-  // Whole extra turns make it tumble. The tilt keeps the landed face easy to see.
-  const turns = (k) => 360 * k;
-  const spinsX = turns(2 + Math.floor(Math.random() * 2)), spinsY = turns(2 + Math.floor(Math.random() * 2));
-  dieX = Math.ceil(dieX / 360) * 360 + spinsX + fx; // ends square to the front
-  dieY = Math.ceil(dieY / 360) * 360 + spinsY + fy;
+async function rollTo(values) {
+  const wrap = $('#diewrap');
   const ms = FAST ? 0 : 1300;
-  die.style.transition = FAST ? 'none' : `transform ${ms}ms cubic-bezier(.2,.75,.25,1)`;
-  die.style.transform = `rotateX(${dieX}deg) rotateY(${dieY}deg)`;
-  wrap.classList.remove('rolling'); void wrap.offsetWidth;
+  values.forEach((n, d) => {
+    const die = $('#die' + (d + 1)), [fx, fy] = FACE[n];
+    // Whole extra turns make it tumble. It ends square to the front so the number is easy to read.
+    const sx = 360 * (2 + Math.floor(Math.random() * 2)), sy = 360 * (2 + Math.floor(Math.random() * 2));
+    dieAngles[d] = [Math.ceil(dieAngles[d][0] / 360) * 360 + sx + fx, Math.ceil(dieAngles[d][1] / 360) * 360 + sy + fy];
+    die.style.transition = FAST ? 'none' : `transform ${ms + d * 150}ms cubic-bezier(.2,.75,.25,1)`;
+    die.style.transform = `rotateX(${dieAngles[d][0]}deg) rotateY(${dieAngles[d][1]}deg)`;
+  });
+  wrap.classList.remove('rolling', 'landed'); void wrap.offsetWidth;
   if (!FAST) wrap.classList.add('rolling');
   Sound.sfx('roll');
-  await sleep(ms + 150);
+  await sleep(ms + 300);
   wrap.classList.remove('rolling');
-  wrap.dataset.value = String(n);
-  if (!FAST) { wrap.classList.remove('landed'); void wrap.offsetWidth; wrap.classList.add('landed'); Sound.sfx('land'); }
+  wrap.dataset.value = values.join(',');
+  if (!FAST) { void wrap.offsetWidth; wrap.classList.add('landed'); Sound.sfx('land'); }
 }
 
 // ---------- describing what happened ----------
@@ -353,15 +367,22 @@ function describe(it) {
   const st = game.state, t = theme(), P = i => st.players[i].name, S = k => t.spaces[k];
   const me = it.player != null ? P(it.player) : '';
   switch (it.ev) {
-    case 'pass': return { emoji: '🏁', title: `${me} passes ${S(0).name}!`, line: `Get ${coins(it.bonus)}.`, note: it.extra ? `Bonus! ${coins(it.extra)} more for the fewest coins.` : '', sfx: 'coin' };
-    case 'cheer': return { emoji: S(0).emoji, title: `${me} is at ${S(0).name}!`, line: `Get ${coins(it.n)}.`, sfx: 'coin' };
-    case 'gift': return { emoji: S(st.players[it.player].pos).emoji, title: S(st.players[it.player].pos).name + '!', line: `${me} gets ${coins(it.n)}.`, sfx: 'coin' };
-    case 'toll': return { emoji: S(st.players[it.player].pos).emoji, title: S(st.players[it.player].pos).name + '!', line: `${me} pays ${coins(it.paid)}.`, note: it.paid < it.n ? 'Not enough coins. Pay what you have.' : '', sfx: 'pay' };
+    case 'pass': return { emoji: '🏁', title: `${me} passes ${S(0).name}!`, line: `Get ${coins(it.bonus)}.`, note: it.extra ? `Bonus! ${coins(it.extra)} more for the fewest coins.` : '', sfx: 'fanfare' };
+    case 'cheer': return { emoji: S(0).emoji, title: `${me} is at ${S(0).name}!`, line: `Get ${coins(it.n)}.`, sfx: 'fanfare' };
+    case 'gift': return { emoji: S(st.players[it.player].pos).emoji, title: S(st.players[it.player].pos).name + '!', line: `${me} gets ${coins(it.n)}.`, sfx: 'shower' };
+    case 'toll': return { emoji: S(st.players[it.player].pos).emoji, title: S(st.players[it.player].pos).name + '!', line: `${me} pays ${coins(it.paid)}.`, note: it.paid < it.n ? 'Not enough coins. Pay what you have.' : '', sfx: 'wah' };
     case 'cantbuy': return { emoji: '😬', title: `${me} cannot buy ${S(it.space).name}`, line: `It costs ${coins(it.cost)}.`, sfx: 'bump' };
     case 'buy': return { emoji: S(it.space).emoji, title: `${me} got ${S(it.space).name}!`, line: it.both ? 'Now you own both. Rent is double!' : `Rent is ${coins(game.rentFor(it.space))}.`, sfx: 'buy' };
     case 'rent': return { emoji: S(it.space).emoji, title: `${me} pays ${coins(it.paid)} to ${P(it.to)}`, line: `${S(it.space).name} is ${P(it.to)}'s place.`,
       note: [it.paid < it.due ? `Rent is ${coins(it.due)}. ${me} only has ${coins(it.paid)}.` : '', it.both ? 'Pair: rent x2!' : '', it.star ? '⭐ Star: rent x2!' : ''].filter(Boolean).join(' '), sfx: 'pay' };
-    case 'home': return { emoji: S(it.space).emoji, title: `${me} is at home!`, line: `${S(it.space).name} is your place.` + (it.star ? ' It has a gold star.' : ''), sfx: 'tick' };
+    case 'visit': return { emoji: S(CT.JAIL).emoji, title: `${me} is just visiting`, line: `A snack from the guard. Get ${coins(it.n)}.`, sfx: 'chime' };
+    case 'norent': return { emoji: '🔒', title: `${P(it.to)} is in jail. No rent!`, line: `${me} pays nothing at ${S(it.space).name}.`, sfx: 'chime' };
+    case 'jail': return { emoji: '🔒', title: `${me} goes to ${S(CT.JAIL).name}!`, line: `Roll doubles to get out. You get ${it.tries} tries.`, note: `No Start coins. No rent while you are in.`, sfx: 'clang' };
+    case 'stay': return { emoji: '🔒', title: `${me} stays in ${S(CT.JAIL).name}`, line: `${it.left} more ${it.left === 1 ? 'try' : 'tries'}.`, note: it.left === 1 ? `After the last try, pay ${coins(game.rules.jailFine)}.` : '', sfx: 'clang' };
+    case 'free': return it.how === 'doubles'
+      ? { emoji: '🎉', title: `Doubles! ${me} is free!`, line: 'Move on your next turn.', sfx: 'star' }
+      : { emoji: '💸', title: `${me} pays ${coins(it.paid)} and is free!`, line: 'Move on your next turn.', note: it.paid < it.fine ? 'Not enough coins. Pay what you have.' : '', sfx: 'pay' };
+    case 'home': return { emoji: S(it.space).emoji, title: `${me} is at home!`, line: `${S(it.space).name} is your place.` + (it.star ? ' It has a gold star.' : ''), sfx: 'chime' };
     case 'star': return it.free
       ? { emoji: '⭐', title: `Free star for ${S(it.space).name}!`, line: `${me}'s rent there is double now.`, sfx: 'star' }
       : { emoji: '⭐', title: `${S(it.space).name} gets a star!`, line: `${me} paid ${coins(it.cost)}. Rent is double now.`, sfx: 'star' };
@@ -374,7 +395,7 @@ function describe(it) {
   }
 }
 const cardLine = c => ({
-  move: `Go ahead ${c.n} spaces.`, start: `Go to ${theme().spaces[0].name}.`, star: 'Get a free gold star.',
+  move: `Go ahead ${c.n} spaces.`, jail: `Go to ${theme().spaces[CT.JAIL].name}!`, start: `Go to ${theme().spaces[0].name}.`, star: 'Get a free gold star.',
 }[c.fx]);
 
 // ---------- one turn at a time ----------
@@ -407,29 +428,49 @@ async function handle(it, myRun) {
     case 'turn': {
       highlight(null); renderPlayers(false); showWho(it.player);
       $('#diewrap').dataset.value = '';
-      show({ emoji: '🎲', title: 'Roll the die!', line: 'Press Space or the big button.' }, [{ label: 'Roll!' }]);
+      const me = st.players[it.player];
+      if (me.inJail) show({ emoji: '🔒', title: `Try ${me.tries + 1} of ${game.rules.jailTries}: roll doubles!`, line: `Two dice the same gets you out. ${me.tries + 1 === game.rules.jailTries ? `Last try! If not, pay ${coins(game.rules.jailFine)}.` : ''}`.trim() }, [{ label: 'Roll!' }]);
+      else show({ emoji: '🎲', title: 'Roll the dice!', line: 'Press Space or the big button.' }, [{ label: 'Roll!' }]);
       const a = await ask([{ id: 'roll', label: '🎲 Roll!', big: true }], 'Press Space');
       return a;
     }
-    case 'roll':
+    case 'roll': {
       show({ emoji: '🎲', title: `${st.players[it.player].name} rolls…`, line: '' });
-      await rollTo(it.n);
-      show({ emoji: '🎲', title: `A ${it.n}!`, line: `Move ${it.n} ${it.n === 1 ? 'space' : 'spaces'}.` });
-      await sleep(500);
+      await rollTo(it.dice);
+      const [a, b] = it.dice;
+      if (it.jail) show({ emoji: it.doubles ? '🎉' : '🎲', title: `A ${a} and a ${b}!`, line: it.doubles ? 'Doubles!' : 'No doubles.' });
+      else show({ emoji: it.doubles ? '🎉' : '🎲', title: `A ${a} and a ${b}!`, line: `${it.doubles ? 'Doubles! ' : ''}Move ${it.n} spaces.` });
+      await sleep(it.jail ? 700 : 500);
       return;
+    }
     case 'move':
       await moveToken(it);
       return;
+    case 'jail': {
+      const tk = $('#tok' + it.player), [x, y] = slot(it.to, it.player);
+      highlight(it.to); Sound.sfx('clang');
+      tk.classList.add('warp'); tk.style.left = x + '%'; tk.style.top = y + '%';
+      shown.pos[it.player] = it.to;
+      paintCells(); renderPlayers(true);
+      await sleep(500);
+      tk.classList.remove('warp');
+      const d = describe(it);
+      show(d); news(`${d.title} ${d.line}`);
+      await okWait((d.title + d.line + d.note).length);
+      return;
+    }
     case 'land':
       if (BOARD[it.space].type !== 'card') lastCard = null;
       highlight(it.space); renderPlayers(true); paintCells();
+      // Each kind of space makes its own sound when a token lands on it.
+      { const ty = BOARD[it.space].type; if (ty === 'place') Sound.sfx('plop'); else if (ty === 'gojail') Sound.sfx('siren'); }
       await sleep(200);
       return;
     case 'card': {
       lastCard = t.cards[it.card];
       Sound.sfx('card');
       const c = lastCard;
-      if (c.fx === 'move' || c.fx === 'start' || c.fx === 'star') {
+      if (c.fx === 'move' || c.fx === 'start' || c.fx === 'star' || c.fx === 'jail') {
         show({ emoji: c.emoji, title: c.text, line: cardLine(c) });
         news(`${st.players[it.player].name}: ${c.text}`);
         await okWait((c.text + cardLine(c)).length);
@@ -497,8 +538,7 @@ function startGame(fromSetup) {
   shown = { pos: names.map(() => 0), coins: [] };
   $('#setup').hidden = true; $('#end').hidden = true; $('#game').hidden = false;
   $('#players').replaceChildren(); $('#news').replaceChildren(); $('#choices').replaceChildren();
-  buildBoard(); buildDie(); paintCells(); renderPlayers(false); paintTools();
-  $('#diewrap').dataset.value = '';
+  buildBoard(); buildDice(); paintCells(); renderPlayers(false); paintTools();
   show({ emoji: theme().emoji, title: `${names[first].name} goes first!`, line: `${theme().name} time. Have fun!` });
   news(`${names[first].name} goes first.`);
   mode = 'busy';
@@ -576,18 +616,19 @@ function openMenu(kind) {
   if (kind === 'how') {
     m.append(h('h2', null, '❓ How to play'),
       h('ol', { class: 'how' },
-        h('li', null, '🎲 Roll the die. Move that many spaces.'),
+        h('li', null, '🎲 Roll the two dice. Move that many spaces.'),
         h('li', null, '🏠 Land on a place nobody owns? You can buy it.'),
         h('li', null, '🪙 Land on a place that is owned? Pay rent to its owner.'),
         h('li', null, '👫 Own both places of a pair? Rent is double!'),
         h('li', null, '⭐ A gold star on a place makes its rent double again.'),
         h('li', null, '🎁 Surprise spaces give you a card.'),
         h('li', null, '🏁 Pass Start to get coins. The player with the fewest coins gets a bonus.'),
+        h('li', null, '🔒 Landing on the corner that says to go to jail, or a card, sends you to jail. In jail you get no rent. Roll doubles on one of 3 tries to get out. If you miss all 3, pay 3 coins.'),
         h('li', null, '🏆 After the last lap, the most coins plus places wins!'),
         h('li', null, '😊 Nobody goes out. If you cannot pay, pay what you have.')),
       h('p', { class: 'keys' }, 'Keys: Space or Enter = go, 1 2 3 = pick, arrows = move, R = read aloud, M = sound, N = music, Esc = pause'),
       h('button', { type: 'button', class: 'primary', id: 'closemenu', onclick: close }, 'OK'));
-    spoken = 'Roll the die and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. After the last lap, the most coins and places wins.';
+    spoken = 'Roll the two dice and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. Some spaces send you to jail. In jail you get no rent. Roll doubles on one of three tries to get out, or pay three coins. After the last lap, the most coins and places wins.';
   } else {
     m.append(h('h2', null, '⏸️ Paused'),
       h('button', { type: 'button', class: 'primary', id: 'resume', onclick: close }, '▶️ Go on'),

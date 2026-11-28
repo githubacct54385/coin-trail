@@ -8,10 +8,10 @@ There is no build step. Open `index.html` in a browser, change a file, and reloa
 
 | Path | What is in it |
 | --- | --- |
-| `js/engine.js` | The rules: board, money, rent, stars, cards, ending. No screen code. |
-| `js/ui.js` | Screens, board, rolling die, messages and keys |
-| `js/sound.js` | Sound effects, music and Read aloud |
-| `themes/*.js` | One data file for each theme: names, pictures, colors, 18 cards and sound |
+| `js/engine.js` | The rules: board, money, rent, stars, jail, cards, ending. No screen code. |
+| `js/ui.js` | Screens, board, rolling dice, messages and keys |
+| `js/sound.js` | Sound effects, the music player and Read aloud |
+| `themes/*.js` | One data file for each theme: names, pictures, colors, 20 cards, sound effects and a tune |
 | `css/style.css` | Looks and layout |
 | `docs/rules.md` | The rules in plain words |
 | `tests/rules/` | Rule checks that run in Node |
@@ -25,7 +25,7 @@ The engine is a generator. Each time it needs a player, it yields an item with a
 ### Making a new theme
 
 1. Copy `themes/zoo.js` to a new file and change the `id`, names, pictures and colors.
-2. Keep exactly **20 spaces**, **6 tokens**, **5 pair colors** and the **same cards in the same order of effects** (`fx` and `n`). Only the `emoji` and `text` of a card change. A test checks this.
+2. Keep exactly **32 spaces** (space 8 is the jail and space 24 sends you to jail), **6 tokens**, **8 pair colors**, **20 cards in the same order of effects** (`fx` and `n`) and a `sound.music` tune. Only the `emoji` and `text` of a card change. Tests check this.
 3. Use short words (9 letters or fewer).
 4. Add a `<script>` line in `index.html`, add the id to `THEME_ORDER` in `js/ui.js` and to `THEMES` in `tests/rules/helpers.js`.
 
