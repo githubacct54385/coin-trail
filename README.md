@@ -1,0 +1,85 @@
+# Coin Trail
+
+[![test](https://img.shields.io/github/check-runs/OWNER/coin-trail/main?nameFilter=test&label=test)](https://github.com/OWNER/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
+[![webkit](https://img.shields.io/github/check-runs/OWNER/coin-trail/main?nameFilter=webkit&label=webkit)](https://github.com/OWNER/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A short family board game that runs in a web browser. Two to four players take turns on one computer. Spin, move around a small board, buy places, collect rent from the other players, and see who ends up the richest. A game takes about 20 minutes with four players.
+
+It was made for playing with young children (6 and up): short words, lots of pictures, big buttons, and a button that reads the screen aloud.
+
+Pick a theme when you start. The rules are the same, but the names, pictures, colors and sounds change.
+
+| Zoo | Candy Town |
+| --- | --- |
+| ![The Zoo board in green with animal places](docs/screenshots/board-zoo.png) | ![The Candy Town board in pink with sweet shops](docs/screenshots/board-candy.png) |
+| **Fun Park** | **Space** |
+| ![The Fun Park board in blue with rides](docs/screenshots/board-park.png) | ![The Space board in dark blue with planets](docs/screenshots/board-space.png) |
+
+| Set up the game | Count the coins at the end |
+| --- | --- |
+| ![The first screen with theme, players, names and tokens](docs/screenshots/setup.png) | ![The winner screen with each player's coins and places](docs/screenshots/winner.png) |
+
+Emoji pictures look a little different from one computer to another.
+
+## What you need
+
+- A current web browser. The automated tests use Chromium, the engine inside Chrome and Edge. **Safari and Firefox have not been fully tested yet.**
+- A keyboard. A mouse or trackpad works too.
+- A window of at least 1024 × 600. 1280 × 720 or bigger is best.
+- 2 to 4 players. There are no computer players and no online play.
+- Sound is optional. Read aloud uses the voice built into your browser.
+
+You do not need to install anything or make an account.
+
+## How to play it
+
+### Option 1: play in your browser
+
+**Play Coin Trail** at `https://OWNER.github.io/coin-trail/` (this link works after the owner turns on GitHub Pages; see [CONTRIBUTING.md](CONTRIBUTING.md#publishing)).
+
+### Option 2: play without the internet
+
+1. Download or clone this repository.
+2. Open the folder and double-click `index.html`.
+
+Keep the files together: `index.html` needs the `css`, `js` and `themes` folders beside it. Or run `node tools/build.js` and send `dist/coin-trail.html` (one file) to someone.
+
+### The rules in one minute
+
+- Spin the wheel and move that many spaces.
+- Land on a place nobody owns? You can **buy** it.
+- Land on a place someone owns? Pay them **rent**.
+- Own **both places of a pair**? Rent is **double**. Add a **gold star** and it doubles again.
+- **Surprise** spaces give you a card.
+- Pass **Start** to get coins. The player with the fewest coins gets a bonus.
+- Nobody goes out. If you cannot pay, pay what you have.
+- After everyone has gone around **4 times** (you can change this), the most coins plus places wins.
+
+The full rules are in [docs/rules.md](docs/rules.md).
+
+### Keys
+
+| Key | What it does |
+| --- | --- |
+| Space or Enter | Spin, say OK, or pick the chosen button |
+| 1, 2, 3 … | Pick a button by its number |
+| Arrow keys | Move between buttons |
+| R | Read the screen aloud (press again to stop) |
+| M | All sound on or off |
+| N | Music on or off |
+| Esc | Pause, with a how-to-play page |
+
+On the first screen you can pick the theme, 2 to 4 players, names and tokens, who goes first, how many laps, **Quick** or **Calm** turns, and whether to read every message aloud. In Quick turns, messages close by themselves after a few seconds. In Calm turns, every message waits for OK.
+
+## Privacy
+
+The game has no accounts, ads or tracking, and it sends nothing over the internet. It does not save your game: closing or reloading the page ends it. If you play through the web link, GitHub hosts the page and has its own rules about visitor data.
+
+## Work on the game
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, the simulator and how to send a change.
+
+## License
+
+[MIT](LICENSE). See [CREDITS.md](CREDITS.md). The name is a working title; see [docs/name-check.md](docs/name-check.md).

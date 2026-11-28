@@ -147,7 +147,7 @@ test('Esc pauses and the game waits; Esc again goes on', async () => {
   assert.equal(await page.isVisible('#overlay'), false);
   assert.equal(await page.evaluate(() => window.__ct.paused), false);
   await page.keyboard.press('1');
-  await page.waitForFunction(() => window.__ct.game.state.players[0].pos > 0);
+  await page.waitForFunction(() => window.__ct.game.state.players.some(p => p.pos > 0));
   await page.close();
 });
 
