@@ -9,7 +9,7 @@ There is no build step. Open `index.html` in a browser, change a file, and reloa
 | Path | What is in it |
 | --- | --- |
 | `js/engine.js` | The rules: board, money, rent, stars, cards, ending. No screen code. |
-| `js/ui.js` | Screens, board, spinner, messages and keys |
+| `js/ui.js` | Screens, board, rolling die, messages and keys |
 | `js/sound.js` | Sound effects, music and Read aloud |
 | `themes/*.js` | One data file for each theme: names, pictures, colors, 18 cards and sound |
 | `css/style.css` | Looks and layout |

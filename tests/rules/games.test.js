@@ -4,7 +4,7 @@ const { CT, THEMES, play, players, random } = require('./helpers');
 
 const GAMES = Number(process.env.GAMES) || 60; // games per theme and player count
 
-// A pretend random number generator that gives the spins you ask for.
+// A pretend random number generator that gives the rolls you ask for.
 const scripted = rolls => {
   const list = rolls.slice();
   return () => (list.length ? (list.shift() - 1) / 6 + 0.01 : 0.5);
@@ -27,7 +27,7 @@ function turn(game, answers = []) {
     items.push(it);
     if (it.ev === 'turn' && items.filter(x => x.ev === 'turn').length > 1) break;
     let reply;
-    if (it.ask) reply = it.ask.kind === 'spin' ? 'spin' : a.length ? a.shift() : 'no';
+    if (it.ask) reply = it.ask.kind === 'roll' ? 'roll' : a.length ? a.shift() : 'no';
     step = game.flow.next(reply);
   }
   return items;
@@ -275,6 +275,6 @@ test('a tie is shared', () => {
   const g = CT.create({ players: players(2), theme: THEMES.zoo, laps: 1 }, scripted([1]));
   g.state.players.forEach(p => { p.laps = 1; });
   let step = g.flow.next();
-  while (!step.done && !g.state.over) step = g.flow.next(step.value.ask ? (step.value.ask.kind === 'spin' ? 'spin' : 'no') : undefined);
+  while (!step.done && !g.state.over) step = g.flow.next(step.value.ask ? (step.value.ask.kind === 'roll' ? 'roll' : 'no') : undefined);
   assert.ok(g.state.over);
 });

@@ -255,10 +255,10 @@ function create(opts, rng = Math.random) {
     const lastSeat = (first + n - 1) % n;
     while (!state.over) {
       const p = state.players[state.turn];
-      yield { ev: 'turn', player: p.i, ask: { kind: 'spin', player: p.i, options: [{ id: 'spin' }] } };
-      const roll = 1 + Math.floor(rng() * 6);
-      yield { ev: 'spin', player: p.i, n: roll };
-      yield* advance(p, roll, 'spin');
+      yield { ev: 'turn', player: p.i, ask: { kind: 'roll', player: p.i, options: [{ id: 'roll' }] } };
+      const roll = 1 + Math.floor(rng() * 6); // one six-sided die
+      yield { ev: 'roll', player: p.i, n: roll };
+      yield* advance(p, roll, 'roll');
       yield* land(p);
       p.turns++; state.turns++;
       // The game ends at the end of a round, so everyone has had the same number of turns.

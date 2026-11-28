@@ -27,7 +27,7 @@ The 10 places come in **5 pairs**. A pair is two places with the same colored st
 
 ## Your turn
 
-1. **Spin** the wheel (1 to 6) and move that many spaces.
+1. **Roll** the die (1 to 6) and move that many spaces.
 2. Do what the space says.
 
 ### Places

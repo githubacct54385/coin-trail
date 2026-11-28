@@ -43,7 +43,8 @@ const Sound = (() => {
     const o = { wave: w, send: s.echo };
     switch (name) {
       case 'tick': tone(hz(r, 12), t, 0.05, { ...o, gain: 0.12 }); break;
-      case 'spin': for (let i = 0; i < 6; i++) tone(hz(r, 7 + i * 2), t + i * 0.09, 0.08, { ...o, gain: 0.14 }); break;
+      case 'roll': for (let i = 0; i < 9; i++) tone(hz(r, 12 + (i % 3) * 3), t + i * 0.1 + (i % 2) * 0.02, 0.05, { ...o, wave: 'square', gain: 0.07 }); break;
+      case 'land': tone(hz(r, -12), t, 0.12, { ...o, gain: 0.22, to: hz(r, -17) }); tone(hz(r, 0), t + 0.09, 0.1, { ...o, gain: 0.12 }); break;
       case 'step': tone(hz(r, 0), t, 0.07, { ...o, gain: 0.16, to: hz(r, 5) }); break;
       case 'coin': tone(n(5), t, 0.1, { ...o, gain: 0.2 }); tone(n(7), t + 0.08, 0.18, { ...o, gain: 0.2 }); break;
       case 'pay': tone(n(4), t, 0.12, { ...o, gain: 0.2 }); tone(n(1), t + 0.1, 0.2, { ...o, gain: 0.2 }); break;

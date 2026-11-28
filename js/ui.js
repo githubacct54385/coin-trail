@@ -1,4 +1,4 @@
-// Screens, board, spinner, keys and the end of the game. The rules are in engine.js.
+// Screens, board, die, keys and the end of the game. The rules are in engine.js.
 (() => {
 'use strict';
 const THEMES = window.CT_THEMES;
@@ -104,7 +104,7 @@ function renderSetup(focusKey) {
             h('button', { type: 'button', 'aria-label': 'More laps', 'data-k': 'lapsup', onclick: () => { cfg.laps = Math.min(12, cfg.laps + 1); renderSetup('lapsup'); } }, '+'))),
         h('label', null, 'Who goes first? ',
           h('select', { id: 'first', 'data-k': 'first', onchange: e => { cfg.first = e.target.value === 'random' ? 'random' : Number(e.target.value); } },
-            h('option', { value: 'random', selected: cfg.first === 'random' }, '🎲 Spin to see'),
+            h('option', { value: 'random', selected: cfg.first === 'random' }, '🎲 By chance'),
             ...[...Array(cfg.count).keys()].map(i => h('option', { value: String(i), selected: cfg.first === i }, cfg.players[i].name || 'Player ' + (i + 1))))),
         h('div', { class: 'row' }, h('span', null, 'Turns:'),
           radio('Turn speed', [{ value: 'quick', text: 'Quick', title: 'Messages close by themselves' }, { value: 'calm', text: 'Calm', title: 'Every message waits for OK' }], cfg.pace, pick(v => { cfg.pace = v; }, 'pace'), 'pace')),
@@ -307,38 +307,45 @@ function okWait(textLen) {
   });
 }
 
-// ---------- spinner ----------
-const WEDGE = ['#ff6b6b', '#ffb84d', '#ffe14d', '#6fd08c', '#59b6ff', '#b58cff'];
-function buildSpinner() {
-  const svg = $('#spinner'), ns = 'http://www.w3.org/2000/svg';
-  svg.replaceChildren();
-  const g = document.createElementNS(ns, 'g'); g.id = 'wheel';
-  for (let i = 0; i < 6; i++) {
-    const a0 = (i * 60 - 90) * Math.PI / 180, a1 = ((i + 1) * 60 - 90) * Math.PI / 180, C = 112, R = 86;
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', `M100 ${C} L${100 + R * Math.cos(a0)} ${C + R * Math.sin(a0)} A${R} ${R} 0 0 1 ${100 + R * Math.cos(a1)} ${C + R * Math.sin(a1)} Z`);
-    p.setAttribute('fill', WEDGE[i]); p.setAttribute('stroke', '#fff'); p.setAttribute('stroke-width', '3');
-    g.append(p);
-    const am = ((i * 60 + 30) - 90) * Math.PI / 180;
-    const tx = document.createElementNS(ns, 'text');
-    tx.setAttribute('x', 100 + 58 * Math.cos(am)); tx.setAttribute('y', 112 + 58 * Math.sin(am) + 9);
-    tx.setAttribute('text-anchor', 'middle'); tx.setAttribute('font-size', '26'); tx.setAttribute('font-weight', '800'); tx.setAttribute('fill', '#2b2b2b');
-    tx.textContent = String(i + 1); g.append(tx);
+// ---------- the die ----------
+// One six-sided die made of six CSS faces. It tumbles, lands on the number, and shows it.
+const CONFETTI = ['#ff6b6b', '#ffb84d', '#ffe14d', '#6fd08c', '#59b6ff', '#b58cff'];
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+// Which turn brings each face to the front. Opposite faces add up to 7.
+const FACE = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] };
+const FACE_AT = { 1: 'rotateY(0deg) translateZ(var(--h))', 6: 'rotateY(180deg) translateZ(var(--h))', 3: 'rotateY(90deg) translateZ(var(--h))',
+  4: 'rotateY(-90deg) translateZ(var(--h))', 2: 'rotateX(90deg) translateZ(var(--h))', 5: 'rotateX(-90deg) translateZ(var(--h))' };
+function buildDie() {
+  const die = $('#die');
+  die.replaceChildren();
+  for (let n = 1; n <= 6; n++) {
+    const face = h('div', { class: 'face f' + n, style: `transform:${FACE_AT[n]}` });
+    for (let i = 0; i < 9; i++) face.append(h('i', { class: PIPS[n].includes(i) ? 'pip' : 'gap' }));
+    die.append(face);
   }
-  svg.append(g);
-  const pin = document.createElementNS(ns, 'path');
-  pin.setAttribute('d', 'M100 30 L86 4 L114 4 Z'); pin.setAttribute('fill', '#222'); pin.setAttribute('stroke', '#fff'); pin.setAttribute('stroke-width', '2');
-  svg.append(pin);
+  dieX = -22; dieY = 28; // a resting tilt, so the sides can be seen
+  die.style.transition = 'none';
+  die.style.transform = `rotateX(${dieX}deg) rotateY(${dieY}deg)`;
 }
-let wheelAngle = 0;
-async function spinTo(n) {
-  const wheel = $('#wheel'), center = (n - 1) * 60 + 30;
-  wheelAngle = wheelAngle - (wheelAngle % 360) + 360 * 3 + (360 - center);
-  wheel.style.transition = FAST ? 'none' : 'transform 1.7s cubic-bezier(.15,.7,.2,1)';
-  wheel.style.transform = `rotate(${wheelAngle}deg)`;
-  Sound.sfx('spin');
-  await sleep(1800);
-  $('#spinnum').textContent = n; $('#spinnum').classList.remove('hit'); void $('#spinnum').offsetWidth; $('#spinnum').classList.add('hit');
+let dieX = 0, dieY = 0;
+async function rollTo(n) {
+  const die = $('#die'), wrap = $('#diewrap');
+  const [fx, fy] = FACE[n];
+  // Whole extra turns make it tumble. The tilt keeps the landed face easy to see.
+  const turns = (k) => 360 * k;
+  const spinsX = turns(2 + Math.floor(Math.random() * 2)), spinsY = turns(2 + Math.floor(Math.random() * 2));
+  dieX = Math.ceil(dieX / 360) * 360 + spinsX + fx; // ends square to the front
+  dieY = Math.ceil(dieY / 360) * 360 + spinsY + fy;
+  const ms = FAST ? 0 : 1300;
+  die.style.transition = FAST ? 'none' : `transform ${ms}ms cubic-bezier(.2,.75,.25,1)`;
+  die.style.transform = `rotateX(${dieX}deg) rotateY(${dieY}deg)`;
+  wrap.classList.remove('rolling'); void wrap.offsetWidth;
+  if (!FAST) wrap.classList.add('rolling');
+  Sound.sfx('roll');
+  await sleep(ms + 150);
+  wrap.classList.remove('rolling');
+  wrap.dataset.value = String(n);
+  if (!FAST) { wrap.classList.remove('landed'); void wrap.offsetWidth; wrap.classList.add('landed'); Sound.sfx('land'); }
 }
 
 // ---------- describing what happened ----------
@@ -399,14 +406,14 @@ async function handle(it, myRun) {
   switch (it.ev) {
     case 'turn': {
       highlight(null); renderPlayers(false); showWho(it.player);
-      $('#spinnum').textContent = '';
-      show({ emoji: '🎲', title: 'Spin the wheel!', line: 'Press Space or the big button.' }, [{ label: 'Spin!' }]);
-      const a = await ask([{ id: 'spin', label: '🎲 Spin!', big: true }], 'Press Space');
+      $('#diewrap').dataset.value = '';
+      show({ emoji: '🎲', title: 'Roll the die!', line: 'Press Space or the big button.' }, [{ label: 'Roll!' }]);
+      const a = await ask([{ id: 'roll', label: '🎲 Roll!', big: true }], 'Press Space');
       return a;
     }
-    case 'spin':
-      show({ emoji: '🎲', title: `${st.players[it.player].name} spins…`, line: '' });
-      await spinTo(it.n);
+    case 'roll':
+      show({ emoji: '🎲', title: `${st.players[it.player].name} rolls…`, line: '' });
+      await rollTo(it.n);
       show({ emoji: '🎲', title: `A ${it.n}!`, line: `Move ${it.n} ${it.n === 1 ? 'space' : 'spaces'}.` });
       await sleep(500);
       return;
@@ -486,12 +493,12 @@ function startGame(fromSetup) {
   game = CT.create({ players: names, theme: theme(), laps: cfg.laps, first }, seed);
   window.__ct.game = game;
   runId++; const myRun = runId;
-  paused = false; input = null; lastCard = null; wheelAngle = 0;
+  paused = false; input = null; lastCard = null;
   shown = { pos: names.map(() => 0), coins: [] };
   $('#setup').hidden = true; $('#end').hidden = true; $('#game').hidden = false;
   $('#players').replaceChildren(); $('#news').replaceChildren(); $('#choices').replaceChildren();
-  buildBoard(); buildSpinner(); paintCells(); renderPlayers(false); paintTools();
-  $('#spinnum').textContent = '';
+  buildBoard(); buildDie(); paintCells(); renderPlayers(false); paintTools();
+  $('#diewrap').dataset.value = '';
   show({ emoji: theme().emoji, title: `${names[first].name} goes first!`, line: `${theme().name} time. Have fun!` });
   news(`${names[first].name} goes first.`);
   mode = 'busy';
@@ -552,7 +559,7 @@ async function showEnd(it, myRun) {
   foot.append(h('h2', { id: 'winner' }, msg));
   spoken = plain(msg); if (cfg.autoRead) Sound.speak(spoken);
   Sound.sfx('win');
-  for (let i = 0; i < 24; i++) root.append(h('i', { class: 'confetti', style: `left:${Math.random() * 100}%;animation-delay:${Math.random() * 1.5}s;background:${WEDGE[i % 6]}` }));
+  for (let i = 0; i < 24; i++) root.append(h('i', { class: 'confetti', style: `left:${Math.random() * 100}%;animation-delay:${Math.random() * 1.5}s;background:${CONFETTI[i % 6]}` }));
   foot.append(
     h('button', { type: 'button', class: 'primary', id: 'again', onclick: () => { Sound.unlock(); startGame(false); } }, '🔁 Play again ', h('kbd', null, 'Enter')),
     h('button', { type: 'button', id: 'change', onclick: () => { runId++; renderSetup('start'); } }, '👥 New players'));
@@ -569,7 +576,7 @@ function openMenu(kind) {
   if (kind === 'how') {
     m.append(h('h2', null, '❓ How to play'),
       h('ol', { class: 'how' },
-        h('li', null, '🎲 Spin the wheel. Move that many spaces.'),
+        h('li', null, '🎲 Roll the die. Move that many spaces.'),
         h('li', null, '🏠 Land on a place nobody owns? You can buy it.'),
         h('li', null, '🪙 Land on a place that is owned? Pay rent to its owner.'),
         h('li', null, '👫 Own both places of a pair? Rent is double!'),
@@ -580,7 +587,7 @@ function openMenu(kind) {
         h('li', null, '😊 Nobody goes out. If you cannot pay, pay what you have.')),
       h('p', { class: 'keys' }, 'Keys: Space or Enter = go, 1 2 3 = pick, arrows = move, R = read aloud, M = sound, N = music, Esc = pause'),
       h('button', { type: 'button', class: 'primary', id: 'closemenu', onclick: close }, 'OK'));
-    spoken = 'Spin the wheel and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. After the last lap, the most coins and places wins.';
+    spoken = 'Roll the die and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. After the last lap, the most coins and places wins.';
   } else {
     m.append(h('h2', null, '⏸️ Paused'),
       h('button', { type: 'button', class: 'primary', id: 'resume', onclick: close }, '▶️ Go on'),

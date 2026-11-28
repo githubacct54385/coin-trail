@@ -4,7 +4,7 @@
 [![webkit](https://img.shields.io/github/check-runs/OWNER/coin-trail/main?nameFilter=webkit&label=webkit)](https://github.com/OWNER/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A short family board game that runs in a web browser. Two to four players take turns on one computer. Spin, move around a small board, buy places, collect rent from the other players, and see who ends up the richest. A game takes about 20 minutes with four players.
+A short family board game that runs in a web browser. Two to four players take turns on one computer. Roll the die, move around a small board, buy places, collect rent from the other players, and see who ends up the richest. A game takes about 20 minutes with four players.
 
 It was made for playing with young children (6 and up): short words, lots of pictures, big buttons, and a button that reads the screen aloud.
 
@@ -47,7 +47,7 @@ Keep the files together: `index.html` needs the `css`, `js` and `themes` folders
 
 ### The rules in one minute
 
-- Spin the wheel and move that many spaces.
+- Roll the die and move that many spaces.
 - Land on a place nobody owns? You can **buy** it.
 - Land on a place someone owns? Pay them **rent**.
 - Own **both places of a pair**? Rent is **double**. Add a **gold star** and it doubles again.
@@ -62,7 +62,7 @@ The full rules are in [docs/rules.md](docs/rules.md).
 
 | Key | What it does |
 | --- | --- |
-| Space or Enter | Spin, say OK, or pick the chosen button |
+| Space or Enter | Roll the die, say OK, or pick the chosen button |
 | 1, 2, 3 … | Pick a button by its number |
 | Arrow keys | Move between buttons |
 | R | Read the screen aloud (press again to stop) |
