@@ -20,14 +20,14 @@ function many(n, laps) {
   return { avg: turns.reduce((a, b) => a + b, 0) / GAMES, min: Math.min(...turns), max: Math.max(...turns), wins, ties, short: short / Math.max(1, rents), totals };
 }
 
-test('a 4-player game takes about 20 minutes (about 100 turns at 12 seconds each)', () => {
+test('a 4-player game takes about 30 minutes (about 140 turns at 13 seconds each)', () => {
   const r = many(4);
-  assert.ok(r.avg >= 85 && r.avg <= 115, `average turns ${r.avg}`);
+  assert.ok(r.avg >= 120 && r.avg <= 165, `average turns ${r.avg}`);
 });
 
 test('a 2-player game is shorter, and a 3-player game is in between', () => {
   const two = many(2), three = many(3);
-  assert.ok(two.avg < three.avg && three.avg < 85, `${two.avg} ${three.avg}`);
+  assert.ok(two.avg < three.avg && three.avg < 125, `${two.avg} ${three.avg}`);
 });
 
 test('no seat has a big advantage', () => {

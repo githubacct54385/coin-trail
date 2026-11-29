@@ -4,7 +4,7 @@
 [![webkit](https://img.shields.io/github/check-runs/OWNER/coin-trail/main?nameFilter=webkit&label=webkit)](https://github.com/OWNER/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A short family board game that runs in a web browser. Two to four players take turns on one computer. Roll the die, move around a small board, buy places, collect rent from the other players, and see who ends up the richest. A game takes about 20 minutes with four players.
+A short family board game that runs in a web browser. Two to four players take turns on one computer. Roll the dice, move around the board, buy places, collect rent from the other players, and try not to land in jail. The richest player wins. A game takes about 30 minutes with four players, and about 15 with two.
 
 It was made for playing with young children (6 and up): short words, lots of pictures, big buttons, and a button that reads the screen aloud.
 
@@ -16,9 +16,11 @@ Pick a theme when you start. The rules are the same, but the names, pictures, co
 | **Fun Park** | **Space** |
 | ![The Fun Park board in blue with rides](docs/screenshots/board-park.png) | ![The Space board in dark blue with planets](docs/screenshots/board-space.png) |
 
-| Set up the game | Count the coins at the end |
+| Set up the game | Go to jail! |
 | --- | --- |
-| ![The first screen with theme, players, names and tokens](docs/screenshots/setup.png) | ![The winner screen with each player's coins and places](docs/screenshots/winner.png) |
+| ![The first screen with theme, players, names and tokens](docs/screenshots/setup.png) | ![A player has gone to jail. The jail is in the top right corner of the board and the player card shows the tries.](docs/screenshots/jail.png) |
+| **Count the coins at the end** | |
+| ![The winner screen with each player's coins and places](docs/screenshots/winner.png) | |
 
 Emoji pictures look a little different from one computer to another.
 
@@ -47,14 +49,15 @@ Keep the files together: `index.html` needs the `css`, `js` and `themes` folders
 
 ### The rules in one minute
 
-- Roll the die and move that many spaces.
+- Roll the two dice and move that many spaces.
 - Land on a place nobody owns? You can **buy** it.
 - Land on a place someone owns? Pay them **rent**.
 - Own **both places of a pair**? Rent is **double**. Add a **gold star** and it doubles again.
-- **Surprise** spaces give you a card.
+- **Surprise** spaces give you a card. Some cards, and one corner of the board, send you to **jail**.
+- In jail you cannot collect rent. Roll **doubles** on one of your 3 tries to get out. If you miss all 3, pay 3 coins.
 - Pass **Start** to get coins. The player with the fewest coins gets a bonus.
 - Nobody goes out. If you cannot pay, pay what you have.
-- After everyone has gone around **4 times** (you can change this), the most coins plus places wins.
+- After everyone has gone around **5 times** (you can change this), the most coins plus places wins.
 
 The full rules are in [docs/rules.md](docs/rules.md).
 
@@ -62,7 +65,7 @@ The full rules are in [docs/rules.md](docs/rules.md).
 
 | Key | What it does |
 | --- | --- |
-| Space or Enter | Roll the die, say OK, or pick the chosen button |
+| Space or Enter | Roll the dice, say OK, or pick the chosen button |
 | 1, 2, 3 … | Pick a button by its number |
 | Arrow keys | Move between buttons |
 | R | Read the screen aloud (press again to stop) |

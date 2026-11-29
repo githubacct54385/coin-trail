@@ -5,14 +5,16 @@ const { CT, THEMES } = require('./helpers');
 const themes = Object.values(THEMES);
 const words = text => text.split(/[^A-Za-z']+/).filter(Boolean);
 
-test('the board has 20 spaces and every space does something', () => {
-  assert.equal(CT.BOARD.length, 20);
-  assert.equal(CT.SIZE, 20);
-  const kinds = new Set(['start', 'place', 'card', 'gift', 'toll', 'star']);
+test('the board has 32 spaces and every space does something', () => {
+  assert.equal(CT.BOARD.length, 32);
+  assert.equal(CT.SIZE, 32);
+  const kinds = new Set(['start', 'place', 'card', 'gift', 'toll', 'star', 'jail', 'gojail']);
   for (const s of CT.BOARD) assert.ok(kinds.has(s.type), 'unknown space ' + s.type);
   assert.equal(CT.BOARD[0].type, 'start');
   assert.equal(CT.BOARD.filter(s => s.type === 'start').length, 1);
-  assert.ok(CT.BOARD.filter(s => s.type === 'card').length >= 3);
+  assert.ok(CT.BOARD.filter(s => s.type === 'card').length >= 5);
+  assert.equal(CT.BOARD.filter(s => s.type === 'jail').length, 1);
+  assert.equal(CT.BOARD.filter(s => s.type === 'gojail').length, 1);
   assert.ok(CT.BOARD.some(s => s.type === 'star'));
 });
 
@@ -28,7 +30,10 @@ test('places cost 2 to 6, rent is 1 to 3, and they come in pairs', () => {
 
 test('the numbers match the rules doc', () => {
   assert.equal(CT.DEFAULT_RULES.startCoins, 20);
-  assert.equal(CT.DEFAULT_RULES.laps, 4);
+  assert.equal(CT.DEFAULT_RULES.laps, 5);
+  assert.equal(CT.DEFAULT_RULES.dice, 2);
+  assert.equal(CT.DEFAULT_RULES.jailTries, 3);
+  assert.equal(CT.DEFAULT_RULES.jailFine, 3);
 });
 
 test('there are four themes, each in its own file', () => {
@@ -38,7 +43,7 @@ test('there are four themes, each in its own file', () => {
 
 for (const t of themes) {
   test(`theme ${t.id}: names, pictures and colors are complete`, () => {
-    assert.equal(t.spaces.length, 20);
+    assert.equal(t.spaces.length, 32);
     for (const [k, s] of t.spaces.entries()) {
       assert.ok(s.name && s.name.length <= 12, `name of space ${k}`);
       assert.ok(s.emoji, `picture of space ${k}`);
@@ -48,14 +53,17 @@ for (const t of themes) {
     assert.equal(t.pairColors.length, CT.PAIRS);
     assert.equal(new Set(t.pairColors).size, CT.PAIRS, 'pair colors are different');
     for (const c of ['bg', 'panel', 'ink', 'accent', 'line']) assert.match(t.colors[c], /^#[0-9a-f]{6}$/i, c);
-    assert.ok(t.sound.scale.length >= 5 && t.sound.root > 50 && t.sound.bpm > 40);
+    assert.ok(t.sound.scale.length >= 5 && t.sound.root > 50);
     assert.ok(['sine', 'triangle', 'square', 'sawtooth'].includes(t.sound.wave));
     // The card spaces have a card name, places inside a pair have different names.
+    // The jail and the go-to-jail corner have their own names.
+    assert.notEqual(t.spaces[CT.JAIL].name, t.spaces[CT.GO_JAIL].name);
     const names = CT.BOARD.map((s, k) => (s.type === 'place' ? t.spaces[k].name : null)).filter(Boolean);
-    assert.equal(new Set(names).size, 10, 'place names are different');
+    assert.equal(new Set(names).size, 16, 'place names are different');
   });
 
-  test(`theme ${t.id}: 15 to 20 cards with short words and a picture each`, () => {
+  test(`theme ${t.id}: 15 to 20 cards with short words and a picture each, two that send you to jail`, () => {
+    assert.equal(t.cards.filter(c => c.fx === 'jail').length, 2);
     assert.ok(t.cards.length >= 15 && t.cards.length <= 20, `${t.cards.length} cards`);
     for (const c of t.cards) {
       assert.ok(c.emoji, 'card picture: ' + c.text);
@@ -86,4 +94,26 @@ test('no copied names or phrases from any known commercial game', () => {
     const all = JSON.stringify([t.name, t.tagline, t.spaces, t.cards, t.tokens]).toLowerCase();
     for (const b of banned) assert.ok(!all.includes(b), `${t.id} has "${b}"`);
   }
+});
+
+for (const t of themes) {
+  test(`theme ${t.id}: the music has chords, bass, a melody and drums`, () => {
+    const m = t.sound.music;
+    assert.ok(m.bpm >= 90 && m.bpm <= 160, 'bpm');
+    assert.equal(m.prog.length, 4, 'four chords');
+    for (const c of m.prog) assert.equal(c.length, 3, 'three notes in a chord');
+    assert.equal(m.bassLine.length, 8);
+    for (const b of m.bassLine) assert.ok([-1, 0, 1, 2].includes(b));
+    assert.equal(m.melody.length, 32, 'four bars of eight steps');
+    assert.ok(m.melody.filter(x => x != null).length >= 18, 'a busy enough melody');
+    assert.ok(['march', 'light', 'carnival', 'drive'].includes(m.drums));
+    assert.ok(['sine', 'triangle', 'square', 'sawtooth'].includes(m.lead) && ['sine', 'triangle', 'square', 'sawtooth'].includes(m.bass));
+    assert.ok(m.root > 100 && m.leadGain > 0);
+  });
+}
+
+test('the four themes have four different tunes', () => {
+  const tunes = new Set(themes.map(t => JSON.stringify(t.sound.music.melody)));
+  assert.equal(tunes.size, 4);
+  assert.equal(new Set(themes.map(t => t.sound.music.drums)).size, 4);
 });
