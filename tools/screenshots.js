@@ -41,6 +41,22 @@ const out = path.join(__dirname, '..', 'docs', 'screenshots');
     await page.close();
   }
 
+  // Someone has just been sent to jail.
+  ({ page } = await open(browser, { fast: true, width: 1280, height: 720, seed: 777 }));
+  await page.click('[data-k="theme-space"]');
+  await page.click('[data-k="count-4"]');
+  await page.click('#start');
+  for (let i = 0; i < 6000; i++) {
+    const m = await mode(page);
+    if (m === 'end') break;
+    if (m === 'ok' && /goes to/.test(await page.textContent('#mtitle'))) break;
+    if (m === 'ask') await page.keyboard.press('1'); else if (m === 'ok') await page.keyboard.press('Enter'); else await page.waitForTimeout(3);
+  }
+  await page.evaluate(() => document.body.classList.remove('fast'));
+  await page.waitForTimeout(500);
+  await shot(page, 'jail');
+  await page.close();
+
   ({ page } = await open(browser, { fast: true, width: 1280, height: 720 }));
   await page.click('[data-k="theme-candy"]');
   await page.click('[data-k="count-3"]');

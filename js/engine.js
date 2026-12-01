@@ -8,43 +8,61 @@
   else root.CT = CT;
 })(typeof self !== 'undefined' ? self : this, function () {
 
-const SIZE = 20;
+const SIZE = 32;
+const JAIL = 8;      // the jail corner
+const GO_JAIL = 24;  // the corner on the other side of the board, which sends you there
 
-// The 20 spaces. Every space does something. Places come in pairs (5 pairs, 10 places).
+// The 32 spaces. Every space does something. Places come in pairs (8 pairs, 16 places).
+// Four corners: Start (0), Jail (8), a rest stop (16) and the one that sends you to jail (24).
 const P = (pair, cost, rent) => ({ type: 'place', pair, cost, rent });
+// [cost of the first place, cost of the second, rent of the first, rent of the second]
+const PAIR_DATA = [[2, 2, 1, 1], [2, 3, 1, 1], [3, 3, 1, 2], [3, 4, 1, 2], [4, 4, 2, 2], [5, 5, 2, 3], [5, 6, 3, 3], [6, 6, 3, 3]];
+const pair = k => [P(k, PAIR_DATA[k][0], PAIR_DATA[k][2]), P(k, PAIR_DATA[k][1], PAIR_DATA[k][3])];
 const BOARD = [
-  { type: 'start' },            //  0 pass or land: coins
-  P(0, 2, 1), P(0, 2, 1),       //  1, 2
-  { type: 'card' },             //  3
-  P(1, 3, 1), P(1, 4, 2),       //  4, 5
-  { type: 'gift', n: 2 },       //  6 free coins
-  P(2, 4, 2), P(2, 4, 2),       //  7, 8
-  { type: 'card' },             //  9
-  { type: 'star' },             // 10 a free gold star
-  P(3, 5, 2), P(3, 5, 3),       // 11, 12
-  { type: 'toll', n: 2 },       // 13 pay the bank
-  { type: 'card' },             // 14
-  P(4, 6, 3), P(4, 6, 3),       // 15, 16
-  { type: 'gift', n: 1 },       // 17
-  { type: 'card' },             // 18
-  { type: 'toll', n: 1 },       // 19
+  { type: 'start' },                          //  0 pass or land: coins
+  ...pair(0),                                 //  1, 2
+  { type: 'card' },                           //  3
+  ...pair(1),                                 //  4, 5
+  { type: 'gift', n: 2 },                     //  6 free coins
+  { type: 'toll', n: 2 },                     //  7 pay the bank
+  { type: 'jail' },                           //  8 corner: in jail, or just visiting
+  { type: 'card' },                           //  9
+  ...pair(2),                                 // 10, 11
+  { type: 'star' },                           // 12 a free gold star
+  ...pair(3),                                 // 13, 14
+  { type: 'card' },                           // 15
+  { type: 'gift', n: 2 },                     // 16 corner: a rest stop
+  ...pair(4),                                 // 17, 18
+  { type: 'gift', n: 1 },                     // 19
+  ...pair(5),                                 // 20, 21
+  { type: 'toll', n: 1 },                     // 22
+  { type: 'card' },                           // 23
+  { type: 'gojail' },                         // 24 corner: go to jail
+  { type: 'gift', n: 2 },                     // 25
+  ...pair(6),                                 // 26, 27
+  { type: 'card' },                           // 28
+  ...pair(7),                                 // 29, 30
+  { type: 'card' },                           // 31
 ];
-const PAIRS = 5;
+const PAIRS = 8;
 
 // Numbers that can be tuned. A game may pass `rules` to change any of them.
 const DEFAULT_RULES = {
   startCoins: 20,
-  laps: 4,          // how many times each player goes around
+  laps: 5,          // how many times each player goes around
+  dice: 2,          // how many dice are rolled
   passBonus: 3,     // coins for passing or landing on Start
   catchUp: 3,       // extra coins for the player with the fewest coins
+  jailTries: 3,     // turns in jail with a try for doubles. After the last one, pay the fine.
+  jailFine: 3,      // coins to pay when the last try fails
   rentCap: 99,      // the most one visit can cost
   starCost: 0.5,    // a gold star costs this share of the place price, rounded up
-  maxTurns: 600,    // a safety stop, never reached in normal play
+  maxTurns: 900,    // a safety stop, never reached in normal play
 };
 
 // What a surprise card can do. Themes give every card a picture and short words,
 // but the effects are the same in every theme.
-const CARD_FX = ['gain', 'lose', 'gainAll', 'loseAll', 'move', 'start', 'star'];
+const CARD_FX = ['gain', 'lose', 'gainAll', 'loseAll', 'move', 'start', 'star', 'jail'];
 
 const starPrice = (space, rules) => Math.ceil(space.cost * rules.starCost);
 
@@ -63,7 +81,7 @@ function create(opts, rng = Math.random) {
   const first = opts.first || 0;
   const state = {
     n, rules, first,
-    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins, laps: 0, turns: 0 })),
+    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins, laps: 0, turns: 0, inJail: false, tries: 0 })),
     owner: Array(SIZE).fill(-1),
     star: Array(SIZE).fill(false),
     turn: first,       // whose turn it is
@@ -135,6 +153,13 @@ function create(opts, rng = Math.random) {
     yield { ev: 'star', player: p.i, space: k, free: true, wait: true };
   }
 
+  // Straight to jail. No Start coins on the way.
+  function* sendToJail(p, why) {
+    const from = p.pos;
+    p.pos = JAIL; p.inJail = true; p.tries = 0;
+    yield { ev: 'jail', player: p.i, from, to: JAIL, why, tries: rules.jailTries, fine: rules.jailFine, wait: true };
+  }
+
   function* land(p, depth = 0) {
     const k = p.pos, s = BOARD[k];
     yield { ev: 'land', player: p.i, space: k, type: s.type };
@@ -142,6 +167,14 @@ function create(opts, rng = Math.random) {
       case 'start':
         p.coins += 1;
         yield { ev: 'cheer', player: p.i, n: 1, wait: true };
+        break;
+      case 'jail':
+        // Just visiting. A small snack from the guard.
+        p.coins += 1;
+        yield { ev: 'visit', player: p.i, n: 1, wait: true };
+        break;
+      case 'gojail':
+        yield* sendToJail(p, 'corner');
         break;
       case 'gift':
         p.coins += s.n;
@@ -189,6 +222,9 @@ function create(opts, rng = Math.random) {
           } else {
             yield { ev: 'home', player: p.i, space: k, star: state.star[k], wait: true };
           }
+        } else if (state.players[o].inJail) {
+          // Nobody can collect rent while in jail.
+          yield { ev: 'norent', player: p.i, to: o, space: k, wait: true };
         } else {
           const owner = state.players[o];
           const due = rentFor(k);
@@ -237,6 +273,9 @@ function create(opts, rng = Math.random) {
       case 'star':
         yield* freeStar(p);
         break;
+      case 'jail':
+        yield* sendToJail(p, 'card');
+        break;
     }
   }
 
@@ -256,10 +295,28 @@ function create(opts, rng = Math.random) {
     while (!state.over) {
       const p = state.players[state.turn];
       yield { ev: 'turn', player: p.i, ask: { kind: 'roll', player: p.i, options: [{ id: 'roll' }] } };
-      const roll = 1 + Math.floor(rng() * 6); // one six-sided die
-      yield { ev: 'roll', player: p.i, n: roll };
-      yield* advance(p, roll, 'roll');
-      yield* land(p);
+      const dice = Array.from({ length: rules.dice }, () => 1 + Math.floor(rng() * 6));
+      const roll = dice.reduce((x, y) => x + y, 0);
+      const doubles = dice.length === 2 && dice[0] === dice[1];
+      if (p.inJail) {
+        // A try to get out: roll doubles. Three tries, one on each of your turns, then pay the fine.
+        p.tries++;
+        yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: true, tries: p.tries };
+        if (doubles) {
+          p.inJail = false; p.tries = 0;
+          yield { ev: 'free', player: p.i, how: 'doubles', wait: true };
+        } else if (p.tries >= rules.jailTries) {
+          const paid = pay(p, null, rules.jailFine);
+          p.inJail = false; p.tries = 0;
+          yield { ev: 'free', player: p.i, how: 'fine', fine: rules.jailFine, paid, wait: true };
+        } else {
+          yield { ev: 'stay', player: p.i, tries: p.tries, left: rules.jailTries - p.tries, wait: true };
+        }
+      } else {
+        yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: false };
+        yield* advance(p, roll, 'roll');
+        yield* land(p);
+      }
       p.turns++; state.turns++;
       // The game ends at the end of a round, so everyone has had the same number of turns.
       const done = state.players.every(q => q.laps >= rules.laps);
@@ -272,5 +329,5 @@ function create(opts, rng = Math.random) {
   return { state, flow: run(), rules, theme, rentFor, placeValue, starPrice: k => starPrice(BOARD[k], rules), ownsBoth, partner, score };
 }
 
-return { SIZE, BOARD, PAIRS, DEFAULT_RULES, CARD_FX, create, starPrice };
+return { SIZE, JAIL, GO_JAIL, BOARD, PAIRS, PAIR_DATA, DEFAULT_RULES, CARD_FX, create, starPrice };
 });

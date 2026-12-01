@@ -11,6 +11,7 @@ const one = x => x.toFixed(1);
 function row(n, style, laps) {
   let turns = 0, wins = Array(n).fill(0), ties = 0, rich = 0, poor = 0, broke = 0, cantPay = 0, payments = 0;
   let early = 0, earlyN = 0, margin = 0, bought = 0, stars = 0, spread = 0, noPlace = 0;
+  let jails = 0, byDoubles = 0, byFine = 0, noRent = 0;
   const lens = [];
   for (let g = 0; g < GAMES; g++) {
     let leader = null, snap = null;
@@ -19,6 +20,9 @@ function row(n, style, laps) {
       watch: (item, gm) => {
         if (item.ev === 'rent') { payments++; if (item.paid < item.due) cantPay++; }
         if (item.ev === 'buy') bought++;
+        if (item.ev === 'jail') jails++;
+        if (item.ev === 'free') { if (item.how === 'doubles') byDoubles++; else byFine++; }
+        if (item.ev === 'norent') noRent++;
         if (item.ev === 'star') stars++;
         // Who leads when half of the turns are done?
         if (!snap && gm.state.players.every(p => p.laps >= Math.ceil((laps || 4) / 2))) {
@@ -55,6 +59,9 @@ function row(n, style, laps) {
     'someone owns nothing': pct(noPlace / GAMES),
     'places bought/game': one(bought / GAMES),
     'stars/game': one(stars / GAMES),
+    'trips to jail/game': one(jails / GAMES),
+    'out by doubles': pct(byDoubles / Math.max(1, byDoubles + byFine)),
+    'rent skipped (owner in jail)/game': one(noRent / GAMES),
   };
 }
 

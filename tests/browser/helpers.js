@@ -10,13 +10,15 @@ const GAME = pathToFileURL(path.join(__dirname, '..', '..', 'index.html')).href;
 
 // Opens the game from the file, the same way a player does. fast skips the waiting and animation.
 // auto is how long, in milliseconds, a message waits before it closes by itself in a fast test.
-async function open(browser, { width = 1280, height = 720, fast = true, auto = null, query = '' } = {}) {
+async function open(browser, { width = 1280, height = 720, fast = true, auto = null, query = '', seed = null } = {}) {
   const page = await browser.newPage({ viewport: { width, height } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   page.on('request', r => /^https?:/.test(r.url()) && errors.push('the game asked the internet for ' + r.url()));
   await page.addInitScript(([f, a]) => { window.CT_FAST = f; if (a != null) window.CT_AUTO = a; }, [fast, auto]);
+  // A seed makes the dice, the cards and the first player the same every time.
+  if (seed != null) await page.addInitScript(sd => { let s = sd; Math.random = () => (s = (s * 48271) % 2147483647) / 2147483647; }, seed);
   await page.goto(GAME + query);
   return { page, errors };
 }

@@ -25,7 +25,7 @@ for (const [theme, count] of [['zoo', 4], ['candy', 3], ['park', 2], ['space', 4
     assert.ok(steps > 50, 'a real game was played');
     assert.match(await page.textContent('#winner'), /wins|tie/);
     const turns = await page.evaluate(() => window.__ct.game.state.turns);
-    assert.ok(turns > 30 && turns < 160, 'turns ' + turns);
+    assert.ok(turns > 40 && turns < 300, 'turns ' + turns);
     assert.deepEqual(errors, []);
     await page.close();
   });
@@ -35,9 +35,9 @@ test('the board shows the theme names, and the other themes do not leak in', asy
   const { page, errors } = await open(browser);
   await setup(page, { theme: 'candy' });
   await page.click('#start');
-  assert.equal(await page.textContent('#cell4 .cname'), 'Cocoa Shop');
+  assert.equal(await page.textContent('#cell4 .cname'), 'Lollipop');
   assert.equal(await page.textContent('#cell0 .cname'), 'Sugar Gate');
-  assert.equal(await page.locator('.cell').count(), 20);
+  assert.equal(await page.locator('.cell').count(), 32);
   assert.equal(await page.locator('.tok').count(), 2);
   assert.deepEqual(errors, []);
   await page.close();
@@ -249,47 +249,163 @@ test('Quick turns close messages by themselves; Calm turns wait', async () => {
   }
 });
 
-test('the die lands on the number that was rolled, for all six faces', async () => {
+test('both dice land on the numbers that were rolled, for all six faces', async () => {
   const { page, errors } = await open(browser);
   await page.click('#start');
   const seen = new Set();
-  for (let i = 0; i < 3000 && seen.size < 6; i++) {
+  for (let i = 0; i < 4000 && seen.size < 6; i++) {
     const m = await mode(page);
     if (m === 'end') break;
     if (m === 'ask' || m === 'ok') {
-      // Work out which face of the cube points at the player, from the cube's real turn.
+      // Work out which face of each cube points at the player, from the cube's real turn.
       const shown = await page.evaluate(() => {
         const value = document.getElementById('diewrap').dataset.value;
         if (!value) return null;
-        const die = new DOMMatrix(getComputedStyle(document.getElementById('die')).transform);
-        let best = null;
-        for (const f of document.querySelectorAll('#die .face')) {
-          const m = die.multiply(new DOMMatrix(getComputedStyle(f).transform));
-          if (!best || m.m33 > best.z) best = { z: m.m33, n: f.className.match(/f(\d)/)[1], pips: f.querySelectorAll('.pip').length };
-        }
-        return { value, front: best.n, pips: best.pips };
+        const faces = [...document.querySelectorAll('.die')].map(d => {
+          const die = new DOMMatrix(getComputedStyle(d).transform);
+          let best = null;
+          for (const f of d.querySelectorAll('.face')) {
+            const m = die.multiply(new DOMMatrix(getComputedStyle(f).transform));
+            if (!best || m.m33 > best.z) best = { z: m.m33, n: f.className.match(/f(\d)/)[1], pips: f.querySelectorAll('.pip').length };
+          }
+          return best;
+        });
+        return { value, front: faces.map(f => f.n).join(','), pips: faces.map(f => f.pips).join(',') };
       });
       if (shown) {
-        assert.equal(shown.front, shown.value, 'the front face is the rolled number');
-        assert.equal(String(shown.pips), shown.value, 'the front face has that many dots');
-        seen.add(shown.value);
+        assert.equal(shown.front, shown.value, 'the front faces are the rolled numbers');
+        assert.equal(shown.pips, shown.value, 'the front faces have that many dots');
+        shown.value.split(',').forEach(v => seen.add(v));
       }
       await page.keyboard.press(m === 'ok' ? 'Enter' : '1');
     } else await page.waitForTimeout(3);
   }
   assert.equal(seen.size, 6, 'saw faces ' + [...seen]);
+  assert.equal(await page.locator('.die').count(), 2);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('the die has an animation when sound and motion are on (not in fast tests)', async () => {
+test('the dice have a rolling animation when motion is on (not in fast tests)', async () => {
   const { page } = await open(browser, { fast: false });
   await page.click('#start');
   await page.waitForFunction(() => window.__ct.mode === 'ask');
   await page.keyboard.press('Space');
   await page.waitForTimeout(150);
   assert.equal(await page.evaluate(() => document.getElementById('diewrap').classList.contains('rolling')), true);
-  assert.match(await page.evaluate(() => document.getElementById('die').style.transition), /transform/);
+  assert.match(await page.evaluate(() => document.getElementById('die1').style.transition), /transform/);
   await page.waitForFunction(() => document.getElementById('diewrap').dataset.value !== '', null, { timeout: 5000 });
   await page.close();
+});
+
+// A real game, played until somebody goes to jail, then through the way out.
+async function playUntil(page, done, { limit = 6000 } = {}) {
+  for (let i = 0; i < limit; i++) {
+    if (await done()) return true;
+    const m = await mode(page);
+    if (m === 'end') return false;
+    if (m === 'ask') {
+      const q = await page.evaluate(() => window.__ct.q);
+      await page.keyboard.press(q.buttons.length === 2 ? '2' : '1');
+    } else if (m === 'ok') await page.keyboard.press('Enter');
+    else await page.waitForTimeout(2);
+  }
+  return false;
+}
+const someoneInJail = page => page.evaluate(() => window.__ct.game.state.players.some(p => p.inJail));
+
+test('a player can go to jail and the screen shows it', async () => {
+  const { page, errors } = await open(browser);
+  await page.click('[data-k="count-4"]');
+  await page.click('#start');
+  assert.ok(await playUntil(page, () => someoneInJail(page)), 'someone went to jail');
+  const jailed = await page.evaluate(() => window.__ct.game.state.players.find(p => p.inJail).i);
+  assert.equal(await page.evaluate(i => window.__ct.game.state.players[i].pos, jailed), 8);
+  assert.equal(await page.locator(`#tok${jailed}.jailed`).count(), 1);
+  assert.match(await page.textContent(`#pc${jailed}`), /In jail: 0 of 3 tries/);
+  assert.equal(await page.locator('#cell8.jail').count(), 1);
+  assert.equal(await page.locator('#cell24.gojail').count(), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('in jail the turn is a try to roll doubles, and the screen says which try', async () => {
+  const { page } = await open(browser);
+  await page.click('[data-k="count-4"]');
+  await page.click('#start');
+  await playUntil(page, () => someoneInJail(page));
+  // Play on until the jailed player is asked to roll.
+  const who = await page.evaluate(() => window.__ct.game.state.players.find(p => p.inJail).i);
+  let saw = false;
+  for (let i = 0; i < 3000 && !saw; i++) {
+    const m = await mode(page);
+    if (m === 'ask') {
+      const q = await page.evaluate(() => window.__ct.q.buttons.map(b => b.id));
+      const turn = await page.evaluate(() => window.__ct.game.state.turn);
+      if (q[0] === 'roll' && turn === who && (await page.evaluate(i => window.__ct.game.state.players[i].inJail, who))) {
+        assert.match(await page.textContent('#mtitle'), /Try 1 of 3: roll doubles/);
+        saw = true;
+      } else await page.keyboard.press(q.length === 2 ? '2' : '1');
+    } else if (m === 'ok') await page.keyboard.press('Enter');
+    else await page.waitForTimeout(2);
+  }
+  assert.ok(saw, 'the jailed player was asked to try');
+  await page.close();
+});
+
+test('the 32-space board has the jail and the go-to-jail corner on opposite sides', async () => {
+  const { page } = await open(browser);
+  await page.click('#start');
+  assert.equal(await page.locator('.cell').count(), 32);
+  const pos = k => page.evaluate(k => { const r = document.getElementById('cell' + k).getBoundingClientRect(); const b = document.getElementById('board').getBoundingClientRect(); return [(r.left + r.width / 2 - b.left) / b.width, (r.top + r.height / 2 - b.top) / b.height]; }, k);
+  const [jx, jy] = await pos(8), [gx, gy] = await pos(24);
+  assert.ok(jx > 0.9 && jy < 0.1, 'the jail is in the top right corner');
+  assert.ok(gx < 0.1 && gy > 0.9, 'go to jail is in the opposite corner');
+  await page.close();
+});
+
+test('music plays in every theme and the sound effects make sound, without clipping', async () => {
+  const b = await engine.launch({ ...launchOptions, args: ['--autoplay-policy=no-user-gesture-required'] });
+  try {
+    for (const theme of ['zoo', 'candy', 'park', 'space']) {
+      const { page, errors } = await open(b);
+      // Listen at the speakers.
+      await page.addInitScript(() => {
+        const orig = AudioNode.prototype.connect;
+        AudioNode.prototype.connect = function (d, ...a) {
+          if (typeof AudioDestinationNode !== 'undefined' && d instanceof AudioDestinationNode) {
+            if (!window.__an) { const an = d.context.createAnalyser(); an.fftSize = 2048; window.__an = an; orig.call(an, d); }
+            return orig.call(this, window.__an);
+          }
+          return orig.call(this, d, ...a);
+        };
+      });
+      await page.reload();
+      await page.click(`[data-k="theme-${theme}"]`);
+      await page.click('#start');
+      const listen = ms => page.evaluate(async ms => {
+        const an = window.__an, buf = new Float32Array(2048);
+        if (!an) return { peak: 0, running: false };
+        let peak = 0; const t0 = performance.now();
+        while (performance.now() - t0 < ms) { an.getFloatTimeDomainData(buf); for (const v of buf) peak = Math.max(peak, Math.abs(v)); await new Promise(r => setTimeout(r, 20)); }
+        return { peak, running: an.context.state === 'running' };
+      }, ms);
+      const music = await listen(2500);
+      if (music.running) {
+        assert.ok(music.peak > 0.02, `${theme}: the music is audible (${music.peak})`);
+        assert.ok(music.peak < 0.9, `${theme}: the music does not clip (${music.peak})`);
+        if (theme === 'space') {
+          await page.evaluate(() => Sound.setMusic(false));
+          for (const name of ['roll', 'land', 'step', 'coin', 'pay', 'buy', 'card', 'star', 'bump', 'win', 'plop', 'shower', 'wah', 'chime', 'fanfare', 'siren', 'clang', 'sparkle']) {
+            await page.evaluate(n => Sound.sfx(n), name);
+            const fx = await listen(500);
+            assert.ok(fx.peak > 0.005, `${name} makes a sound (${fx.peak})`);
+            assert.ok(fx.peak < 0.95, `${name} does not clip (${fx.peak})`);
+          }
+        }
+      }
+      assert.deepEqual(errors, [], theme);
+      await page.close();
+    }
+  } finally { await b.close(); }
 });

@@ -1,34 +1,42 @@
 # Coin Trail rules
 
-Coin Trail is a short game for 2 to 4 players on one computer. You move around a small board, buy places, collect rent, and try to be the richest.
+Coin Trail is a game for 2 to 4 players on one computer. You roll two dice, move around a board of 32 spaces, buy places, collect rent, and try to be the richest. You can end up in jail, so watch out.
 
 ## The board
 
-There are **20 spaces** in a ring. Every space does something.
+There are **32 spaces** in a ring. Every space does something. The four corners are Start, the jail, a rest stop, and the corner that sends you to jail. The jail and the go-to-jail corner are on opposite sides of the board.
 
 | Space | How many | What happens |
 | --- | --- | --- |
-| **Start** | 1 | Everyone starts here. Landing here gives 1 coin. |
-| **Place** | 10 | Buy it, or pay rent to its owner. |
-| **Surprise** | 4 | Take a card. |
-| **Free coins** | 2 | Get 2 coins, or 1 coin. |
+| **Start** (corner) | 1 | Everyone starts here. Landing here gives 1 coin. |
+| **Jail** (corner) | 1 | If you are free, you are just visiting: get 1 coin. If you were sent here, you are in jail. |
+| **Rest stop** (corner) | 1 | Get 2 coins. |
+| **Go to jail** (corner) | 1 | You go straight to jail. |
+| **Place** | 16 | Buy it, or pay rent to its owner. |
+| **Surprise** | 6 | Take a card. |
+| **Free coins** | 3 | Get 2 coins, or 1 coin. |
 | **Pay the bank** | 2 | Pay 2 coins, or 1 coin. |
 | **Free star** | 1 | A gold star for one of your places. With no place, get 2 coins. |
 
-The 10 places come in **5 pairs**. A pair is two places with the same colored stripe.
+The 16 places come in **8 pairs**. A pair is two places with the same colored stripe.
 
 | Pair | Cost | Rent |
 | --- | --- | --- |
 | 1 | 2 and 2 | 1 and 1 |
-| 2 | 3 and 4 | 1 and 2 |
-| 3 | 4 and 4 | 2 and 2 |
-| 4 | 5 and 5 | 2 and 3 |
-| 5 | 6 and 6 | 3 and 3 |
+| 2 | 2 and 3 | 1 and 1 |
+| 3 | 3 and 3 | 1 and 2 |
+| 4 | 3 and 4 | 1 and 2 |
+| 5 | 4 and 4 | 2 and 2 |
+| 6 | 5 and 5 | 2 and 3 |
+| 7 | 5 and 6 | 3 and 3 |
+| 8 | 6 and 6 | 3 and 3 |
 
 ## Your turn
 
-1. **Roll** the die (1 to 6) and move that many spaces.
+1. **Roll** the two dice and move that many spaces (2 to 12).
 2. Do what the space says.
+
+Rolling doubles has no special effect, except to get out of jail.
 
 ### Places
 
@@ -41,6 +49,7 @@ The 10 places come in **5 pairs**. A pair is two places with the same colored st
 - Owning **both places of a pair** doubles the rent.
 - A **gold star** doubles the rent again.
 - So rent is the base rent, times 2 for a pair, times 2 for a star.
+- **A player in jail cannot collect rent.** If you land on a place whose owner is in jail, you pay nothing.
 
 ### Nobody is out
 
@@ -50,9 +59,23 @@ If you cannot pay, you **pay what you have** and keep playing. Coins never go be
 
 Each time you **pass or land on Start** you get **3 coins**. The player with the **fewest coins** gets **3 more**. If everyone has the same number of coins, nobody gets the extra bonus.
 
+### Jail
+
+You go to jail when you land on the **go-to-jail corner**, or when a **surprise card** says so. You move straight to the jail. You do **not** get Start coins on the way, and your turn ends.
+
+While you are in jail:
+
+- You **cannot collect rent** from your places.
+- You do not move. On each of your turns you get **a try**: roll the two dice.
+- **Doubles** (both dice the same): you are free. You do not move on this turn. You move on your **next** turn.
+- **No doubles:** you stay. Everyone else takes a turn, then you try again.
+- You get **3 tries**, one on each of your turns. If the **3rd try is not doubles, you pay 3 coins** (or all you have) and you are free. You move on your next turn.
+
+You can still receive and pay coins from surprise cards while in jail. Places you own stay yours.
+
 ### Surprise cards
 
-Each theme has 18 cards with their own pictures and words. The effects are the same in every theme:
+Each theme has 20 cards with their own pictures and words. The effects are the same in every theme:
 
 | Effect | Cards |
 | --- | --- |
@@ -60,28 +83,34 @@ Each theme has 18 cards with their own pictures and words. The effects are the s
 | Pay the bank (1 to 2) | 4 |
 | Every other player pays you 1 coin | 2 |
 | You pay every other player 1 coin | 2 |
-| Go ahead 2, 3 or 4 spaces and do what that space says | 3 |
+| Go ahead 3, 4 or 6 spaces and do what that space says | 3 |
 | Go to Start (and get the Start coins) | 1 |
 | A free gold star | 1 |
+| Go to jail | 2 |
 
 ## The end
 
-The game ends when **every player has gone around the board 4 times**. This is the *laps* choice on the first screen (1 to 12). The game stops at the end of a round, so everyone has the same number of turns.
+The game ends when **every player has gone around the board 5 times**. This is the *laps* choice on the first screen (1 to 12). The game stops at the end of a round, so everyone has the same number of turns.
 
 Count: **your coins, plus the price of each place you own, plus the price of each gold star you added.** The highest total wins. If two players tie, they share the win.
 
+A four-player game with 5 laps takes about 140 turns, or about 30 minutes. Two players take about 15 minutes.
+
 ## What is not in version 1
 
-Saving games, computer players, online play, trading, auctions and borrowing.
+Saving games, computer players, online play, trading, auctions, borrowing, paying to leave jail early, and extra turns for rolling doubles.
 
 ## The numbers
 
-All the numbers are at the top of `js/engine.js` (`DEFAULT_RULES` and `BOARD`). Run `npm run simulate` to see how long games take and how fair they are. See [CONTRIBUTING.md](../CONTRIBUTING.md#balance).
+All the numbers are at the top of `js/engine.js` (`DEFAULT_RULES`, `BOARD` and `PAIR_DATA`). Run `npm run simulate` to see how long games take and how fair they are. See [CONTRIBUTING.md](../CONTRIBUTING.md#balance).
 
 | Number | Value |
 | --- | --- |
 | Starting coins | 20 |
-| Laps | 4 |
+| Laps | 5 |
+| Dice | 2 |
 | Coins for Start | 3 |
 | Catch-up bonus | 3 |
+| Tries in jail | 3 |
+| Jail fine | 3 coins |
 | Star price | half of the place price |
