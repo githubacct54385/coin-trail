@@ -31,12 +31,24 @@ The 16 places come in **8 pairs**. A pair is two places with the same colored st
 | 7 | 5 and 6 | 3 and 3 |
 | 8 | 6 and 6 | 3 and 3 |
 
+## Who goes first
+
+At the start, **every player rolls the two dice once**, one at a time. The **highest total goes first**, and play then goes **in order of the rolls**, from the highest to the lowest. The cards on the right of the screen line up in that order, marked 1st, 2nd, 3rd and 4th.
+
+If players **tie**, only the tied players roll again, until the tie is gone, so the order is always clear. Doubles in this opening roll are just a total. The opening roll is not a turn.
+
 ## Your turn
 
 1. **Roll** the two dice and move that many spaces (2 to 12).
 2. Do what the space says.
+3. **Rolled doubles** (both dice the same)? Roll again.
 
-Rolling doubles has no special effect, except to get out of jail.
+### Doubles
+
+- Roll doubles and, after you finish the space you landed on, you **roll again**. Your turn goes on.
+- Roll doubles **3 times in a row** in one turn and you go **straight to jail**, without moving.
+- If a roll sends you to jail (the go-to-jail corner or a card), your turn ends, even if you rolled doubles.
+- Doubles in jail are different: they set you free, but you do not roll again (see Jail).
 
 ### Places
 
@@ -71,34 +83,48 @@ While you are in jail:
 - **No doubles:** you stay. Everyone else takes a turn, then you try again.
 - You get **3 tries**, one on each of your turns. If the **3rd try is not doubles, you pay 3 coins** (or all you have) and you are free. You move on your next turn.
 
-You can still receive and pay coins from surprise cards while in jail. Places you own stay yours.
+You can still receive and pay coins from surprise cards while in jail. Places you own stay yours. A **get-out-of-jail-free card** lets you leave at the start of your turn and roll right away.
 
 ### Surprise cards
 
-Each theme has 20 cards with their own pictures and words. The effects are the same in every theme:
+Each theme has **35 cards** with their own pictures and words. The effects are the same in every theme:
 
-| Effect | Cards |
-| --- | --- |
-| Get coins (1 to 3) | 5 |
-| Pay the bank (1 to 2) | 4 |
-| Every other player pays you 1 coin | 2 |
-| You pay every other player 1 coin | 2 |
-| Go ahead 3, 4 or 6 spaces and do what that space says | 3 |
-| Go to Start (and get the Start coins) | 1 |
-| A free gold star | 1 |
-| Go to jail | 2 |
+| Effect | Cards | What happens |
+| --- | --- | --- |
+| Get coins | 5 | Get 1 to 3 coins. |
+| Pay the bank | 4 | Pay 1 to 2 coins. |
+| Every other player pays you | 2 | 1 coin each. |
+| You pay every other player | 2 | 1 coin each. |
+| Go ahead | 3 | Go ahead 3, 4 or 6 spaces and do what that space says. |
+| Go to Start | 1 | Go to Start and get the Start coins. |
+| Free star | 1 | A free gold star for one of your places. |
+| Go to jail | 2 | Straight to jail. |
+| **Repairs** | 2 | Pay **1 or 2 coins for each gold star you own**. The more stars, the more you pay. No stars, no bill. |
+| **Rent bonus** | 1 | Get 1 coin **for each place you own**. |
+| **Go to a space** | 3 | Go forward to the rest stop, the star space, or the priciest place, and do what it says. Pass Start on the way and you get the Start coins. |
+| **Visit a busy place** | 1 | Go to the nearest place someone else owns (not one whose owner is in jail) and pay **double rent**. If there is none, get 2 coins. |
+| **Go back** | 1 | Go back 3 spaces and do what that space says. No Start coins. |
+| **Get out of jail free** | 1 | **Keep** this card. When you are in jail, you may use it to get out at once and roll that turn, or keep it and try for doubles. Only one exists, and nobody else can draw it while it is held. |
+| **Swap spots** | 1 | Swap places on the board with another player you pick (not one in jail). You do what the new space says. |
+| **Be kind** | 1 | Give 2 coins to the player with the fewest coins. If you have the fewest, get 1 coin instead. |
+| **Take a coin** | 1 | Take 1 coin from the player with the most coins. If you have the most, nothing happens. |
+| **Miss a turn** | 1 | You skip your next turn. |
+| **Roll again** | 1 | Roll again right away. |
+| **Free place** | 1 | Go to the next place ahead that nobody owns. It is yours for free. If none is left, get 2 coins. |
 
 ## The end
 
 The game ends when **every player has gone around the board 5 times**. This is the *laps* choice on the first screen (1 to 12). The game stops at the end of a round, so everyone has the same number of turns.
 
+When the **first player starts the last lap**, a **Final lap!** banner shows for a moment, and the lap line says *Final lap* until the end, so everyone knows the game is nearly over. In a 1 lap game, the banner shows at the start.
+
 Count: **your coins, plus the price of each place you own, plus the price of each gold star you added.** The highest total wins. If two players tie, they share the win.
 
-A four-player game with 5 laps takes about 140 turns, or about 30 minutes. Two players take about 15 minutes.
+A four-player game with 5 laps takes about 150 rolls, or about 30 minutes. Two players take about 15 minutes.
 
 ## What is not in version 1
 
-Saving games, computer players, online play, trading, auctions, borrowing, paying to leave jail early, and extra turns for rolling doubles.
+Saving games, computer players, online play, trading, auctions, borrowing, and paying to leave jail early.
 
 ## The numbers
 
@@ -106,11 +132,12 @@ All the numbers are at the top of `js/engine.js` (`DEFAULT_RULES`, `BOARD` and `
 
 | Number | Value |
 | --- | --- |
-| Starting coins | 20 |
+| Starting coins | 20 (everyone) |
 | Laps | 5 |
 | Dice | 2 |
 | Coins for Start | 3 |
 | Catch-up bonus | 3 |
+| Doubles in a row that send you to jail | 3 |
 | Tries in jail | 3 |
 | Jail fine | 3 coins |
 | Star price | half of the place price |
