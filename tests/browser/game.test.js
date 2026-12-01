@@ -522,3 +522,90 @@ test('too many doubles in a row send the player to jail on screen', async () => 
   assert.ok(found, 'doubles in a row sent someone to jail');
   await page.close();
 });
+
+// ---------- the new surprise cards, on screen ----------
+const only = (fx, n = 0, text = 'Test card') => [{ emoji: '🃏', text, fx, n }];
+
+// Plays with the keyboard until the title on screen matches. Returns true when it did.
+async function playUntilTitle(page, re, { limit = 20000, answer = () => '1' } = {}) {
+  for (let i = 0; i < limit; i++) {
+    const m = await mode(page);
+    if (m === 'end') return false;
+    if (m === 'ask' || m === 'ok') {
+      if (re.test(await page.textContent('#mtitle'))) return true;
+      if (m === 'ask') {
+        const q = await page.evaluate(() => window.__ct.q.buttons.map(b => b.id));
+        await page.keyboard.press(answer(q));
+      } else await page.keyboard.press('Enter');
+    } else await page.waitForTimeout(1);
+  }
+  return false;
+}
+const buyNo = q => (q.length === 2 ? '2' : '1');
+
+test('swap: you pick a player, both tokens move, and you land on the new space', async () => {
+  const { page, errors } = await open(browser, { seed: 8, cards: only('swap', 0, 'Swap time!') });
+  await page.click('[data-k="count-3"]');
+  await page.click('#start');
+  assert.ok(await playUntilTitle(page, /Pick a player to swap with/, { answer: buyNo }), 'the pick screen came up');
+  const q = await page.evaluate(() => window.__ct.q.buttons);
+  assert.equal(q.length, 2, 'two other players to pick from');
+  const before = await page.evaluate(() => window.__ct.game.state.players.map(p => p.pos));
+  const mover = await page.evaluate(() => window.__ct.game.state.turn);
+  await page.keyboard.press('2');
+  await page.waitForFunction(() => /swaps spots/.test(document.getElementById('mtitle').textContent), null, { timeout: 5000 });
+  const after = await page.evaluate(() => window.__ct.game.state.players.map(p => p.pos));
+  const other = Number(q[1].id);
+  assert.equal(after[mover], before[other]);
+  assert.equal(after[other], before[mover]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a get-out-of-jail-free card can be kept, then used from a screen that asks', async () => {
+  const { page, errors } = await open(browser, { seed: 11, cards: [...only('jailFree'), ...only('jail'), ...only('gain', 1), ...only('jail'), ...only('gain', 1)] });
+  await page.click('#start');
+  assert.ok(await playUntilTitle(page, /has a free card!/, { answer: buyNo }), 'asked whether to use the card');
+  const buttons = await page.evaluate(() => window.__ct.q.buttons.map(b => b.id));
+  assert.deepEqual(buttons, ['use', 'keep']);
+  const who = await page.evaluate(() => window.__ct.game.state.turn);
+  await page.keyboard.press('1'); // use it
+  await page.waitForFunction(() => /uses the free card/.test(document.getElementById('mtitle').textContent), null, { timeout: 5000 });
+  assert.equal(await page.evaluate(i => window.__ct.game.state.players[i].inJail, who), false);
+  assert.equal(await page.evaluate(i => window.__ct.game.state.players[i].jailCards, who), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('repairs: the card line tells you the price per star and what you pay', async () => {
+  const { page } = await open(browser, { seed: 2, cards: only('starTax', 2, 'Repairs!') });
+  await page.click('#start');
+  assert.ok(await playUntilTitle(page, /Repairs!/, { answer: () => '1' }), 'the repairs card came up');
+  assert.match(await page.textContent('#mline'), /(gold stars?|no gold stars)/);
+  await page.close();
+});
+
+test('every new card shows its own words on screen', async () => {
+  for (const [fx, n, re] of [['goto', 16, /Go to /], ['nearestOwned', 0, /double rent|No place/i], ['back', 3, /Go back 3 spaces/], ['jailFree', 0, /Keep this card/], ['skip', 0, /Miss your next turn/], ['again', 0, /Roll again/], ['freePlace', 0, /free place|No free place/i], ['perPlace', 1, /place/], ['giveFewest', 2, /gives \d+ coins? to|fewest coins/], ['takeMost', 1, /takes \d+ coins? from|most coins/]]) {
+    const { page, errors } = await open(browser, { seed: 6, cards: only(fx, n, 'Card ' + fx) });
+    await page.click('[data-k="count-3"]');
+    await page.click('#start');
+    assert.ok(await playUntilTitle(page, new RegExp('Card ' + fx), { answer: buyNo, limit: 6000 }), fx + ' came up');
+    const text = (await page.textContent('#mline')) + ' ' + (await page.textContent('#mnote'));
+    assert.match(text, re, fx);
+    assert.deepEqual(errors, [], fx);
+    await page.close();
+  }
+});
+
+test('a whole game with every kind of card plays with the keyboard, in each theme', async () => {
+  for (const theme of ['zoo', 'park']) {
+    const { page, errors } = await open(browser, { seed: 77 });
+    await page.click(`[data-k="theme-${theme}"]`);
+    await page.click('[data-k="count-4"]');
+    await page.click('#start');
+    await playToEnd(page, { pick: (q, s) => s * 5 });
+    assert.deepEqual(errors, [], theme);
+    await page.close();
+  }
+});

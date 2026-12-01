@@ -79,7 +79,7 @@ for (const theme of Object.keys(THEMES)) {
 }
 
 test('jail is used in real games: players go in, get out by doubles or by paying', () => {
-  const seen = { jail: 0, doubles: 0, fine: 0, norent: 0, stay: 0 };
+  const seen = { jail: 0, doubles: 0, fine: 0, card: 0, norent: 0, stay: 0 };
   for (let seed = 1; seed <= 60; seed++) play({ n: 4, seed, watch: it => {
     if (it.ev === 'jail') seen.jail++;
     if (it.ev === 'free') seen[it.how]++;
@@ -525,6 +525,234 @@ test('every game announces the final lap exactly once, before it ends', () => {
     play({ n: 2 + (seed % 3), seed, laps: 1 + (seed % 6), watch: it => { if (it.ev === 'finalLap') { count++; assert.equal(ended, false); } if (it.ev === 'end') ended = true; } });
     assert.equal(count, 1, `seed ${seed}`);
   }
+});
+
+// ---------- more cards ----------
+// A game with one kind of card, so we know what is drawn. The player lands on card space 3 with a roll of 3.
+const owned2 = (S, who, ...ks) => ks.forEach(k => { S.owner[k] = who; });
+
+test('card: repairs cost more the more gold stars you own', () => {
+  const none = cardTurn(card('starTax', 2), S => { owned2(S, 0, 4, 5); });
+  assert.equal(none.g.state.players[0].coins, 20, 'no stars, nothing to pay');
+  const one = cardTurn(card('starTax', 2), S => { owned2(S, 0, 4, 5); S.star[4] = true; });
+  assert.equal(one.g.state.players[0].coins, 18);
+  const three = cardTurn(card('starTax', 2), S => { owned2(S, 0, 4, 5, 10); S.star[4] = S.star[5] = S.star[10] = true; });
+  assert.equal(three.g.state.players[0].coins, 14);
+  const rival = cardTurn(card('starTax', 2), S => { owned2(S, 1, 4); S.star[4] = true; });
+  assert.equal(rival.g.state.players[0].coins, 20, 'only your own stars count');
+  const ev = evs(three.items, 'starTax')[0];
+  assert.deepEqual([ev.stars, ev.due, ev.paid], [3, 6, 6]);
+});
+test('card: repairs never take more than you have', () => {
+  const { g } = cardTurn(card('starTax', 2), S => { owned2(S, 0, 4, 5, 10); S.star[4] = S.star[5] = S.star[10] = true; S.players[0].coins = 3; });
+  assert.equal(g.state.players[0].coins, 0);
+});
+test('card: get coins for each place you own', () => {
+  const { g } = cardTurn(card('perPlace', 1), S => { owned2(S, 0, 4, 5, 10); owned2(S, 1, 11); });
+  assert.equal(g.state.players[0].coins, 23);
+  const none = cardTurn(card('perPlace', 1));
+  assert.equal(none.g.state.players[0].coins, 20);
+});
+test('card: go to a named space and land there', () => {
+  const { g } = cardTurn(card('goto', 16));
+  assert.equal(g.state.players[0].pos, 16);
+  assert.equal(g.state.players[0].coins, 22, 'the rest stop gives coins');
+  assert.equal(g.state.players[0].laps, 0);
+});
+test('card: go to a space behind you and pass Start on the way', () => {
+  const g = start({ rolls: [[1, 2]], cards: [card('goto', 12)], setup: S => { S.players[0].pos = 28; } });
+  turn(g);
+  assert.equal(g.state.players[0].laps, 1, 'passed Start');
+  assert.equal(g.state.players[0].pos, 12);
+});
+test('card: nearest owned place, and you pay double rent', () => {
+  // Space 4 is owned by player 1, rent 1. Double is 2.
+  const { g, items } = cardTurn(card('nearestOwned'), S => { owned2(S, 1, 4); });
+  assert.equal(g.state.players[0].pos, 4);
+  const r = evs(items, 'rent')[0];
+  assert.deepEqual([r.due, r.paid, r.mult], [2, 2, 2]);
+  assert.equal(g.state.players[1].coins, 22);
+});
+test('card: nearest owned skips your own places and places whose owner is in jail', () => {
+  const { g } = cardTurn(card('nearestOwned'), S => { owned2(S, 0, 4); owned2(S, 1, 5, 10); S.players[1].inJail = true; S.players[1].pos = CT.JAIL; });
+  assert.equal(g.state.players[0].pos, 3, 'nobody to visit, so no move');
+  assert.equal(g.state.players[0].coins, 22, 'coins instead');
+});
+test('card: nearest owned with no place owned gives coins instead', () => {
+  const { g, items } = cardTurn(card('nearestOwned'));
+  assert.equal(evs(items, 'nobody').length, 1);
+  assert.equal(g.state.players[0].coins, 22);
+});
+test('card: go back 3 spaces and land there, with no Start coins', () => {
+  const { g } = cardTurn(card('back', 3));
+  assert.equal(g.state.players[0].pos, 0, 'back to Start');
+  assert.equal(g.state.players[0].laps, 0);
+  const g2 = start({ rolls: [[1, 2]], cards: [card('back', 3)], setup: S => { S.players[0].pos = 0; } });
+  turn(g2);
+  assert.equal(g2.state.players[0].pos, 0);
+  const g3 = start({ rolls: [[2, 2]], cards: [card('back', 3)], setup: S => { S.players[0].pos = 28; } });
+  turn(g3, ['no']);
+  assert.ok(g3.state.players[0].laps >= 1);
+});
+test('card: going back from the start of the board wraps around without a lap', () => {
+  const g = start({ rolls: [[1, 2]], cards: [card('back', 5)], setup: S => { S.players[0].pos = 0; } });
+  turn(g);
+  assert.equal(g.state.players[0].pos, 30, '3 minus 5 wraps to space 30');
+  assert.equal(g.state.players[0].laps, 0);
+});
+test('card: going back can land on the go-to-jail corner', () => {
+  // 25 + 3 = 28 is a card space. Back 4 from 28 is 24, the go-to-jail corner.
+  const g2 = start({ rolls: [[1, 2]], cards: [card('back', 4)], setup: S => { S.players[0].pos = 25; } });
+  turn(g2);
+  assert.equal(g2.state.players[0].inJail, true, '28 minus 4 is the go-to-jail corner');
+});
+test('card: a get-out-of-jail-free card is kept, and it can be used', () => {
+  const g = start({ rolls: [[1, 2]], cards: [card('jailFree')] });
+  turn(g);
+  assert.equal(g.state.players[0].jailCards, 1);
+  // Later the player is in jail and is asked to use it.
+  const g2 = start({ rolls: [[1, 2], 4, [2, 5]], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; S.players[0].jailCards = 1; S.players[0].jailCardIds = [0]; } });
+  const items = turn(g2, ['use']);
+  assert.equal(evs(items, 'jailcardask').length, 1);
+  assert.equal(evs(items, 'free')[0].how, 'card');
+  assert.equal(g2.state.players[0].inJail, false);
+  assert.equal(g2.state.players[0].jailCards, 0);
+  assert.equal(g2.state.players[0].pos, CT.JAIL + 3, 'moves on the same turn after using the card');
+});
+test('card: a free card can be kept while trying for doubles', () => {
+  const g = start({ rolls: [[1, 2]], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; S.players[0].jailCards = 1; S.players[0].jailCardIds = [0]; } });
+  const items = turn(g, ['keep']);
+  assert.equal(g.state.players[0].inJail, true);
+  assert.equal(g.state.players[0].jailCards, 1);
+  assert.equal(evs(items, 'stay').length, 1);
+});
+test('card: a kept card is not drawn again by someone else', () => {
+  const cards = [card('jailFree'), card('gain', 1), card('gain', 2)];
+  const g = start({ rolls: [3, 3, 3, 3, 3, 3, 3, 3].map(() => [1, 2]), cards, setup: S => {} });
+  let drawn = [];
+  let step = g.flow.next(), count = 0;
+  while (!step.done && count++ < 400) {
+    if (step.value.ev === 'card') drawn.push(step.value.card);
+    if (step.value.ev === 'turn' && step.value.player === 0 && g.state.turns > 40) break;
+    const q = step.value.ask;
+    step = g.flow.next(q ? (q.kind === 'roll' ? 'roll' : q.kind === 'jailcard' ? 'keep' : 'no') : undefined);
+  }
+  const first = drawn.indexOf(0);
+  assert.ok(first >= 0);
+  assert.equal(drawn.slice(first + 1).includes(0), false, 'the kept card was not drawn again');
+});
+test('card: swap spots with the only other player', () => {
+  const { g } = cardTurn(card('swap'), S => { S.players[1].pos = 14; });
+  assert.equal(g.state.players[0].pos, 14, 'at the other place');
+  assert.equal(g.state.players[1].pos, 3);
+});
+test('card: swap lets you pick when there are several players', () => {
+  const g = start({ n: 3, rolls: [3], cards: [card('swap')], setup: S => { S.players[1].pos = 14; S.players[2].pos = 18; } });
+  const items = turn(g, ['2']);
+  assert.equal(evs(items, 'pickplayer')[0].ask.options.length, 2);
+  assert.equal(g.state.players[0].pos, 18);
+  assert.equal(g.state.players[2].pos, 3);
+  assert.equal(g.state.players[1].pos, 14);
+});
+test('card: swap cannot pick a player in jail', () => {
+  const g = start({ n: 3, rolls: [3], cards: [card('swap')], setup: S => { S.players[1].inJail = true; S.players[1].pos = CT.JAIL; S.players[2].pos = 18; } });
+  const items = turn(g);
+  assert.equal(evs(items, 'pickplayer').length, 0, 'only one choice, so no question');
+  assert.equal(g.state.players[0].pos, 18);
+  assert.equal(g.state.players[1].pos, CT.JAIL);
+});
+test('card: swap with everyone else in jail gives a coin instead', () => {
+  const { g } = cardTurn(card('swap'), S => { S.players[1].inJail = true; S.players[1].pos = CT.JAIL; });
+  assert.equal(g.state.players[0].coins, 21);
+  assert.equal(g.state.players[0].pos, 3);
+});
+test('card: give coins to the player with the fewest', () => {
+  const g = start({ n: 3, rolls: [3], cards: [card('giveFewest', 2)], setup: S => { S.players[1].coins = 9; S.players[2].coins = 5; } });
+  turn(g);
+  assert.deepEqual(g.state.players.map(p => p.coins), [18, 9, 7]);
+});
+test('card: if you have the fewest coins you get one instead', () => {
+  const { g, items } = cardTurn(card('giveFewest', 2), S => { S.players[0].coins = 4; });
+  assert.equal(evs(items, 'giveFewest')[0].none, true);
+  assert.equal(g.state.players[0].coins, 5);
+});
+test('card: giving only gives what you have', () => {
+  const g = start({ rolls: [3], cards: [card('giveFewest', 2)], setup: S => { S.players[0].coins = 1; S.players[1].coins = 0; } });
+  turn(g);
+  assert.deepEqual(g.state.players.map(p => p.coins), [0, 1]);
+});
+test('card: take coins from the player with the most', () => {
+  const g = start({ n: 3, rolls: [3], cards: [card('takeMost', 1)], setup: S => { S.players[1].coins = 30; S.players[2].coins = 25; } });
+  turn(g);
+  assert.deepEqual(g.state.players.map(p => p.coins), [21, 29, 25]);
+});
+test('card: if you already have the most, nothing happens', () => {
+  const { g, items } = cardTurn(card('takeMost', 1), S => { S.players[0].coins = 40; });
+  assert.equal(evs(items, 'takeMost')[0].none, true);
+  assert.deepEqual(g.state.players.map(p => p.coins), [40, 20]);
+});
+test('card: miss your next turn', () => {
+  const g = start({ rolls: [3, 4, [1, 3]], cards: [card('skip')] });
+  turns(g, [], 1);
+  assert.equal(g.state.players[0].skip, true);
+  const items = turns(start({ rolls: [3, 4, [1, 3]], cards: [card('skip')] }), [], 3);
+  assert.equal(evs(items, 'skipped').length, 1);
+});
+test('card: a skipped turn still counts as a turn and the game goes on', () => {
+  const g = start({ n: 2, rolls: [3, [1, 2]], cards: [card('skip')] });
+  const items = turns(g, [], 3);
+  assert.ok(evs(items, 'skipped').length >= 1);
+  assert.equal(g.state.turns >= 3, true);
+  assert.equal(g.state.over, false);
+});
+test('card: roll again', () => {
+  const g = start({ rolls: [3, [1, 3]], cards: [card('again')] });
+  const items = turn(g, ['no']);
+  assert.equal(evs(items, 'roll').length, 2);
+  assert.equal(evs(items, 'turn').filter(t => t.again && t.bonus).length, 1);
+  assert.equal(g.state.turn, 1);
+});
+test('card: a free place goes to the next free place ahead', () => {
+  const { g, items } = cardTurn(card('freePlace'), S => { owned2(S, 1, 4); });
+  assert.equal(g.state.owner[5], 0);
+  assert.equal(g.state.players[0].pos, 5);
+  assert.equal(g.state.players[0].coins, 20, 'for free');
+  assert.equal(evs(items, 'buyask').length, 0);
+});
+test('card: a free place can pass Start', () => {
+  const g = start({ rolls: [[1, 2]], cards: [card('freePlace')], setup: S => { S.players[0].pos = 28; for (let k = 20; k < 32; k++) if (CT.BOARD[k].type === 'place') S.owner[k] = 1; } });
+  turn(g);
+  assert.equal(g.state.players[0].laps, 1);
+  assert.equal(g.state.owner[1], 0, 'space 1 is the next free place after Start');
+});
+test('card: a free place with none left gives coins', () => {
+  const { g } = cardTurn(card('freePlace'), S => { CT.BOARD.forEach((s, k) => { if (s.type === 'place') S.owner[k] = 1; }); });
+  assert.equal(g.state.players[0].coins, 22);
+});
+
+// A whole game with every kind of card must always end, and none of the new cards may break the rules.
+test('games with all the new cards in play follow the rules', () => {
+  const kinds = new Set();
+  for (let seed = 1; seed <= 80; seed++) {
+    play({ n: 2 + (seed % 3), seed, theme: ['zoo', 'candy', 'park', 'space'][seed % 4], watch: (it, g) => {
+      kinds.add(it.ev);
+      for (const p of g.state.players) {
+        assert.ok(p.coins >= 0 && p.pos >= 0 && p.pos < CT.SIZE);
+        assert.ok(p.jailCards >= 0 && p.jailCards <= 1, 'at most the one free card');
+        if (p.inJail) assert.equal(p.pos, CT.JAIL);
+      }
+      // No two players hold the free card at once.
+      assert.ok(g.state.players.reduce((n, p) => n + p.jailCards, 0) <= 1);
+    } });
+  }
+  for (const k of ['starTax', 'perPlace', 'giveFewest', 'takeMost', 'keepcard', 'swap', 'skipNext', 'skipped', 'rollAgain', 'freePlace', 'back']) assert.ok(kinds.has(k), 'never saw ' + k);
+});
+
+test('later players can be given extra starting coins (off by default)', () => {
+  const plain = start({ n: 3 });
+  assert.deepEqual(plain.state.players.map(p => p.coins), [20, 20, 20]);
+  const bonus = start({ n: 3, rules: { seatBonus: 1 } });
+  assert.deepEqual(bonus.state.players.map(p => p.coins), [20, 21, 22]);
 });
 
 // ---------- the end ----------

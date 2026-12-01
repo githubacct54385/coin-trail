@@ -42,7 +42,8 @@ function play({ n = 2, theme = 'zoo', seed = 1, laps, rules, style = 'greedy', s
     let answer;
     if (q) {
       if (q.kind === 'roll') answer = 'roll';
-      else if (q.kind === 'pickstar') answer = q.options[Math.floor(rng() * q.options.length)].id;
+      else if (q.kind === 'pickstar' || q.kind === 'pickplayer') answer = q.options[Math.floor(rng() * q.options.length)].id;
+      else if (q.kind === 'jailcard') answer = rng() < 0.7 ? 'use' : 'keep';
       else answer = STYLES[(styles && styles[q.player]) || style](q, game, rng);
     }
     step = game.flow.next(answer);

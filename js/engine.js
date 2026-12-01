@@ -49,6 +49,7 @@ const PAIRS = 8;
 // Numbers that can be tuned. A game may pass `rules` to change any of them.
 const DEFAULT_RULES = {
   startCoins: 20,
+  seatBonus: 0,     // extra starting coins for each seat later in the turn order (the 2nd player gets 1 x this, the 3rd 2 x this...)
   laps: 5,          // how many times each player goes around
   dice: 2,          // how many dice are rolled
   passBonus: 3,     // coins for passing or landing on Start
@@ -64,7 +65,19 @@ const DEFAULT_RULES = {
 
 // What a surprise card can do. Themes give every card a picture and short words,
 // but the effects are the same in every theme.
-const CARD_FX = ['gain', 'lose', 'gainAll', 'loseAll', 'move', 'start', 'star', 'jail'];
+const CARD_FX = ['gain', 'lose', 'gainAll', 'loseAll', 'move', 'start', 'star', 'jail',
+  'starTax',      // pay n coins for each gold star you own
+  'perPlace',     // get n coins for each place you own
+  'goto',         // go forward to space n (passing Start pays)
+  'nearestOwned', // go to the nearest place someone else owns, and pay double rent
+  'back',         // go back n spaces (no Start coins)
+  'jailFree',     // keep this card to get out of jail free
+  'swap',         // swap spots with a player you pick
+  'giveFewest',   // give n coins to the player with the fewest
+  'takeMost',     // take n coins from the player with the most
+  'skip',         // miss your next turn
+  'again',        // roll again
+  'freePlace'];   // go to the next free place ahead and get it for free
 
 const starPrice = (space, rules) => Math.ceil(space.cost * rules.starCost);
 
@@ -83,7 +96,7 @@ function create(opts, rng = Math.random) {
   const first = opts.first || 0;
   const state = {
     n, rules, first,
-    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins, laps: 0, turns: 0, inJail: false, tries: 0 })),
+    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins + rules.seatBonus * ((i - (opts.first || 0) + opts.players.length) % opts.players.length), laps: 0, turns: 0, inJail: false, tries: 0, jailCards: 0, skip: false, extra: false })),
     owner: Array(SIZE).fill(-1),
     star: Array(SIZE).fill(false),
     turn: first,       // whose turn it is
@@ -94,9 +107,13 @@ function create(opts, rng = Math.random) {
   };
   let deck = [], deckAt = 0;
   const cards = theme.cards;
+  const held = new Set(); // cards a player is keeping, such as a get-out-of-jail-free card
   const draw = () => {
-    if (deckAt >= deck.length) { deck = shuffle(cards.map((_, i) => i), rng); deckAt = 0; }
-    return deck[deckAt++];
+    for (let tries = 0; tries < 2; tries++) {
+      while (deckAt < deck.length) { const c = deck[deckAt++]; if (!held.has(c)) return c; }
+      deck = shuffle(cards.map((_, i) => i), rng); deckAt = 0;
+    }
+    return deck.find(c => !held.has(c)) ?? deck[0]; // only if every card is held, which a real deck never is
   };
 
   const owns = (p, k) => state.owner[k] === p.i;
@@ -153,7 +170,7 @@ function create(opts, rng = Math.random) {
     if (open.length > 1) {
       const pick = yield { ev: 'pickstar', player: p.i, free: true, ask: { kind: 'pickstar', player: p.i,
         options: open.map(x => ({ id: String(x), space: x })) } };
-      k = Number(pick);
+      k = open.includes(Number(pick)) ? Number(pick) : open[0];
     }
     state.star[k] = true;
     yield { ev: 'star', player: p.i, space: k, free: true, wait: true };
@@ -166,7 +183,7 @@ function create(opts, rng = Math.random) {
     yield { ev: 'jail', player: p.i, from, to: JAIL, why, tries: rules.jailTries, fine: rules.jailFine, wait: true };
   }
 
-  function* land(p, depth = 0) {
+  function* land(p, depth = 0, opts = {}) {
     const k = p.pos, s = BOARD[k];
     yield { ev: 'land', player: p.i, space: k, type: s.type };
     switch (s.type) {
@@ -233,9 +250,9 @@ function create(opts, rng = Math.random) {
           yield { ev: 'norent', player: p.i, to: o, space: k, wait: true };
         } else {
           const owner = state.players[o];
-          const due = rentFor(k);
+          const due = rentFor(k) * (opts.mult || 1);
           const paid = pay(p, owner, due);
-          yield { ev: 'rent', player: p.i, to: o, space: k, due, paid, both: ownsBoth(o, k), star: state.star[k], wait: true };
+          yield { ev: 'rent', player: p.i, to: o, space: k, due, paid, both: ownsBoth(o, k), star: state.star[k], mult: opts.mult || 1, wait: true };
         }
         break;
       }
@@ -282,6 +299,96 @@ function create(opts, rng = Math.random) {
       case 'jail':
         yield* sendToJail(p, 'card');
         break;
+      case 'starTax': {
+        const stars = state.star.filter((x, k) => x && state.owner[k] === p.i).length;
+        const due = card.n * stars, paid = pay(p, null, due);
+        yield { ev: 'starTax', player: p.i, n: card.n, stars, due, paid, wait: true };
+        break;
+      }
+      case 'perPlace': {
+        const count = mine(p).length, got = card.n * count;
+        p.coins += got;
+        yield { ev: 'perPlace', player: p.i, n: card.n, count, got, wait: true };
+        break;
+      }
+      case 'goto': {
+        const steps = (card.n - p.pos + SIZE) % SIZE;
+        if (steps) yield* advance(p, steps, 'card');
+        if (depth < 2) yield* land(p, depth + 1);
+        else { p.coins += 1; yield { ev: 'cheer', player: p.i, n: 1, wait: true }; }
+        break;
+      }
+      case 'nearestOwned': {
+        let target = -1;
+        for (let d = 1; d < SIZE && target < 0; d++) {
+          const k = (p.pos + d) % SIZE, o = state.owner[k];
+          if (BOARD[k].type === 'place' && o >= 0 && o !== p.i && !state.players[o].inJail) target = k;
+        }
+        if (target < 0) { p.coins += 2; yield { ev: 'nobody', player: p.i, n: 2, why: 'owned', wait: true }; break; }
+        yield* advance(p, (target - p.pos + SIZE) % SIZE, 'card');
+        yield* land(p, depth + 1, { mult: 2 });
+        break;
+      }
+      case 'back': {
+        const from = p.pos;
+        p.pos = (p.pos - card.n + SIZE) % SIZE;
+        yield { ev: 'back', player: p.i, from, to: p.pos, steps: card.n };
+        if (depth < 2) yield* land(p, depth + 1);
+        else { p.coins += 1; yield { ev: 'cheer', player: p.i, n: 1, wait: true }; }
+        break;
+      }
+      case 'jailFree':
+        p.jailCards++; held.add(ci); p.jailCardIds = (p.jailCardIds || []).concat(ci);
+        yield { ev: 'keepcard', player: p.i, wait: true };
+        break;
+      case 'swap': {
+        const open = others.filter(q => !q.inJail);
+        if (!open.length) { p.coins += 1; yield { ev: 'nobody', player: p.i, n: 1, why: 'swap', wait: true }; break; }
+        let who = open[0];
+        if (open.length > 1) {
+          const pick = yield { ev: 'pickplayer', player: p.i, ask: { kind: 'pickplayer', player: p.i, options: open.map(q => ({ id: String(q.i), player: q.i })) } };
+          who = open.find(q => String(q.i) === String(pick)) || open[0]; // an unknown answer picks the first player
+        }
+        const a = p.pos, b = who.pos;
+        p.pos = b; who.pos = a;
+        yield { ev: 'swap', player: p.i, with: who.i, from: a, to: b, wait: true };
+        yield* land(p, depth + 1);
+        break;
+      }
+      case 'giveFewest': {
+        const poorest = others.reduce((m, q) => (q.coins < m.coins ? q : m), others[0]);
+        if (p.coins <= poorest.coins) { p.coins += 1; yield { ev: 'giveFewest', player: p.i, none: true, n: 1, wait: true }; break; }
+        const paid = pay(p, poorest, card.n);
+        yield { ev: 'giveFewest', player: p.i, to: poorest.i, n: card.n, paid, wait: true };
+        break;
+      }
+      case 'takeMost': {
+        const richest = others.reduce((m, q) => (q.coins > m.coins ? q : m), others[0]);
+        if (p.coins >= richest.coins) { yield { ev: 'takeMost', player: p.i, none: true, n: card.n, wait: true }; break; }
+        const got = pay(richest, p, card.n);
+        yield { ev: 'takeMost', player: p.i, from: richest.i, n: card.n, got, wait: true };
+        break;
+      }
+      case 'skip':
+        p.skip = true;
+        yield { ev: 'skipNext', player: p.i, wait: true };
+        break;
+      case 'again':
+        p.extra = true;
+        yield { ev: 'rollAgain', player: p.i, wait: true };
+        break;
+      case 'freePlace': {
+        let target = -1;
+        for (let d = 1; d < SIZE && target < 0; d++) {
+          const k = (p.pos + d) % SIZE;
+          if (BOARD[k].type === 'place' && state.owner[k] === -1) target = k;
+        }
+        if (target < 0) { p.coins += 2; yield { ev: 'nobody', player: p.i, n: 2, why: 'free', wait: true }; break; }
+        yield* advance(p, (target - p.pos + SIZE) % SIZE, 'card');
+        state.owner[target] = p.i;
+        yield { ev: 'freePlace', player: p.i, space: target, both: ownsBoth(p.i, target), wait: true };
+        break;
+      }
     }
   }
 
@@ -303,8 +410,29 @@ function create(opts, rng = Math.random) {
     while (!state.over) {
       const p = state.players[state.turn];
       let streak = 0; // doubles in a row this turn
+      let bonus = false; // an extra roll from a card
+      if (p.skip) {
+        // A card said to miss this turn.
+        p.skip = false;
+        yield { ev: 'skipped', player: p.i, wait: true };
+        p.turns++; state.turns++;
+        const doneNow = state.players.every(q => q.laps >= rules.laps);
+        if ((p.i === lastSeat && doneNow) || state.turns >= rules.maxTurns) { finish(); break; }
+        state.turn = (state.turn + 1) % n;
+        continue;
+      }
+      if (p.inJail && p.jailCards > 0) {
+        // A get-out-of-jail-free card: use it now, or keep it and try for doubles.
+        const use = yield { ev: 'jailcardask', player: p.i, ask: { kind: 'jailcard', player: p.i, options: [{ id: 'use' }, { id: 'keep' }] } };
+        if (use === 'use') {
+          const ci = p.jailCardIds.pop();
+          p.jailCards--; held.delete(ci);
+          p.inJail = false; p.tries = 0;
+          yield { ev: 'free', player: p.i, how: 'card', wait: true };
+        }
+      }
       for (;;) {
-        yield { ev: 'turn', player: p.i, again: streak > 0, streak, ask: { kind: 'roll', player: p.i, options: [{ id: 'roll' }] } };
+        yield { ev: 'turn', player: p.i, again: streak > 0 || bonus, streak, bonus, ask: { kind: 'roll', player: p.i, options: [{ id: 'roll' }] } };
         const dice = Array.from({ length: rules.dice }, () => 1 + Math.floor(rng() * 6));
         const roll = dice.reduce((x, y) => x + y, 0);
         const doubles = dice.length === 2 && dice[0] === dice[1];
@@ -336,7 +464,10 @@ function create(opts, rng = Math.random) {
         yield* advance(p, roll, 'roll');
         yield* land(p);
         // Doubles: roll again, unless the turn took you to jail.
-        if (!(doubles && rules.doublesAgain) || p.inJail) break;
+        const again = (doubles && rules.doublesAgain) || p.extra;
+        if (p.extra) bonus = true;
+        p.extra = false;
+        if (!again || p.inJail) break;
       }
       p.turns++; state.turns++;
       // The game ends at the end of a round, so everyone has had the same number of turns.

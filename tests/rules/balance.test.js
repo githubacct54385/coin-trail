@@ -14,7 +14,7 @@ function many(n, laps) {
       watch: it => { if (it.ev === 'rent') { rents++; if (it.paid < it.due) short++; } } });
     const S = game.state;
     turns.push(S.rolls); // rolls, because doubles give extra rolls in a turn
-    if (S.winners.length === 1) wins[S.winners[0]]++; else ties++;
+    if (S.winners.length === 1) wins[(S.winners[0] - S.first + n) % n]++; else ties++; // by turn order
     totals.push(...S.scores.map(s => s.total));
   }
   return { avg: turns.reduce((a, b) => a + b, 0) / GAMES, min: Math.min(...turns), max: Math.max(...turns), wins, ties, short: short / Math.max(1, rents), totals };
@@ -30,7 +30,7 @@ test('a 2-player game is shorter, and a 3-player game is in between', () => {
   assert.ok(two.avg < three.avg && three.avg < 125, `${two.avg} ${three.avg}`);
 });
 
-test('no seat has a big advantage', () => {
+test('no place in the turn order has a big advantage (the first player has a small one)', () => {
   for (const n of [2, 3, 4]) {
     const r = many(n);
     const fair = 1 / n;

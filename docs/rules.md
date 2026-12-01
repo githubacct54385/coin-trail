@@ -77,22 +77,34 @@ While you are in jail:
 - **No doubles:** you stay. Everyone else takes a turn, then you try again.
 - You get **3 tries**, one on each of your turns. If the **3rd try is not doubles, you pay 3 coins** (or all you have) and you are free. You move on your next turn.
 
-You can still receive and pay coins from surprise cards while in jail. Places you own stay yours.
+You can still receive and pay coins from surprise cards while in jail. Places you own stay yours. A **get-out-of-jail-free card** lets you leave at the start of your turn and roll right away.
 
 ### Surprise cards
 
-Each theme has 20 cards with their own pictures and words. The effects are the same in every theme:
+Each theme has **35 cards** with their own pictures and words. The effects are the same in every theme:
 
-| Effect | Cards |
-| --- | --- |
-| Get coins (1 to 3) | 5 |
-| Pay the bank (1 to 2) | 4 |
-| Every other player pays you 1 coin | 2 |
-| You pay every other player 1 coin | 2 |
-| Go ahead 3, 4 or 6 spaces and do what that space says | 3 |
-| Go to Start (and get the Start coins) | 1 |
-| A free gold star | 1 |
-| Go to jail | 2 |
+| Effect | Cards | What happens |
+| --- | --- | --- |
+| Get coins | 5 | Get 1 to 3 coins. |
+| Pay the bank | 4 | Pay 1 to 2 coins. |
+| Every other player pays you | 2 | 1 coin each. |
+| You pay every other player | 2 | 1 coin each. |
+| Go ahead | 3 | Go ahead 3, 4 or 6 spaces and do what that space says. |
+| Go to Start | 1 | Go to Start and get the Start coins. |
+| Free star | 1 | A free gold star for one of your places. |
+| Go to jail | 2 | Straight to jail. |
+| **Repairs** | 2 | Pay **1 or 2 coins for each gold star you own**. The more stars, the more you pay. No stars, no bill. |
+| **Rent bonus** | 1 | Get 1 coin **for each place you own**. |
+| **Go to a space** | 3 | Go forward to the rest stop, the star space, or the priciest place, and do what it says. Pass Start on the way and you get the Start coins. |
+| **Visit a busy place** | 1 | Go to the nearest place someone else owns (not one whose owner is in jail) and pay **double rent**. If there is none, get 2 coins. |
+| **Go back** | 1 | Go back 3 spaces and do what that space says. No Start coins. |
+| **Get out of jail free** | 1 | **Keep** this card. When you are in jail, you may use it to get out at once and roll that turn, or keep it and try for doubles. Only one exists, and nobody else can draw it while it is held. |
+| **Swap spots** | 1 | Swap places on the board with another player you pick (not one in jail). You do what the new space says. |
+| **Be kind** | 1 | Give 2 coins to the player with the fewest coins. If you have the fewest, get 1 coin instead. |
+| **Take a coin** | 1 | Take 1 coin from the player with the most coins. If you have the most, nothing happens. |
+| **Miss a turn** | 1 | You skip your next turn. |
+| **Roll again** | 1 | Roll again right away. |
+| **Free place** | 1 | Go to the next place ahead that nobody owns. It is yours for free. If none is left, get 2 coins. |
 
 ## The end
 

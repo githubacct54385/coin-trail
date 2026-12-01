@@ -375,16 +375,33 @@ function describe(it) {
     case 'cantbuy': return { emoji: '😬', title: `${me} cannot buy ${S(it.space).name}`, line: `It costs ${coins(it.cost)}.`, sfx: 'bump' };
     case 'buy': return { emoji: S(it.space).emoji, title: `${me} got ${S(it.space).name}!`, line: it.both ? 'Now you own both. Rent is double!' : `Rent is ${coins(game.rentFor(it.space))}.`, sfx: 'buy' };
     case 'rent': return { emoji: S(it.space).emoji, title: `${me} pays ${coins(it.paid)} to ${P(it.to)}`, line: `${S(it.space).name} is ${P(it.to)}'s place.`,
-      note: [it.paid < it.due ? `Rent is ${coins(it.due)}. ${me} only has ${coins(it.paid)}.` : '', it.both ? 'Pair: rent x2!' : '', it.star ? '⭐ Star: rent x2!' : ''].filter(Boolean).join(' '), sfx: 'pay' };
+      note: [it.paid < it.due ? `Rent is ${coins(it.due)}. ${me} only has ${coins(it.paid)}.` : '', it.both ? 'Pair: rent x2!' : '', it.star ? '⭐ Star: rent x2!' : '', it.mult === 2 ? 'Card: double rent!' : ''].filter(Boolean).join(' '), sfx: 'pay' };
     case 'visit': return { emoji: S(CT.JAIL).emoji, title: `${me} is just visiting`, line: `A snack from the guard. Get ${coins(it.n)}.`, sfx: 'chime' };
     case 'norent': return { emoji: '🔒', title: `${P(it.to)} is in jail. No rent!`, line: `${me} pays nothing at ${S(it.space).name}.`, sfx: 'chime' };
     case 'jail': return it.why === 'doubles'
       ? { emoji: '🔒', title: `${me} rolled ${game.rules.doublesToJail} doubles!`, line: `Go straight to ${S(CT.JAIL).name}. Roll doubles to get out. You get ${it.tries} tries.`, note: 'No Start coins. No rent while you are in.', sfx: 'clang' }
       : { emoji: '🔒', title: `${me} goes to ${S(CT.JAIL).name}!`, line: `Roll doubles to get out. You get ${it.tries} tries.`, note: `No Start coins. No rent while you are in.`, sfx: 'clang' };
     case 'stay': return { emoji: '🔒', title: `${me} stays in ${S(CT.JAIL).name}`, line: `${it.left} more ${it.left === 1 ? 'try' : 'tries'}.`, note: it.left === 1 ? `After the last try, pay ${coins(game.rules.jailFine)}.` : '', sfx: 'clang' };
-    case 'free': return it.how === 'doubles'
+    case 'free': return it.how === 'card'
+      ? { emoji: '🔑', title: `${me} uses the free card!`, line: 'Out of jail. Roll now!', sfx: 'star' }
+      : it.how === 'doubles'
       ? { emoji: '🎉', title: `Doubles! ${me} is free!`, line: 'Move on your next turn.', sfx: 'star' }
       : { emoji: '💸', title: `${me} pays ${coins(it.paid)} and is free!`, line: 'Move on your next turn.', note: it.paid < it.fine ? 'Not enough coins. Pay what you have.' : '', sfx: 'pay' };
+    case 'starTax': return { emoji: lastCard.emoji, title: lastCard.text, line: it.stars ? `${me} has ${it.stars} gold ${it.stars === 1 ? 'star' : 'stars'}. Pay ${coins(it.paid)}.` : `${me} has no gold stars. Pay nothing!`, note: it.paid < it.due ? 'Not enough coins. Pay what you have.' : '', sfx: it.stars ? 'pay' : 'chime' };
+    case 'perPlace': return { emoji: lastCard.emoji, title: lastCard.text, line: it.count ? `${me} has ${it.count} ${it.count === 1 ? 'place' : 'places'}. Get ${coins(it.got)}.` : `${me} has no places yet. Get nothing.`, sfx: it.count ? 'shower' : 'tick' };
+    case 'nobody': return { emoji: lastCard.emoji, title: lastCard.text, line: it.why === 'swap' ? 'Nobody to swap with.' : it.why === 'owned' ? 'No place to visit yet.' : 'No free place left.', note: `${me} gets ${coins(it.n)} instead.`, sfx: 'coin' };
+    case 'giveFewest': return it.none
+      ? { emoji: lastCard.emoji, title: lastCard.text, line: `${me} has the fewest coins!`, note: `Get ${coins(it.n)} instead.`, sfx: 'coin' }
+      : { emoji: lastCard.emoji, title: lastCard.text, line: `${me} gives ${coins(it.paid)} to ${P(it.to)}.`, note: it.paid < it.n ? 'Not enough coins. Give what you have.' : '', sfx: 'pay' };
+    case 'takeMost': return it.none
+      ? { emoji: lastCard.emoji, title: lastCard.text, line: `${me} already has the most coins.`, note: 'Nothing happens.', sfx: 'tick' }
+      : { emoji: lastCard.emoji, title: lastCard.text, line: `${me} takes ${coins(it.got)} from ${P(it.from)}.`, sfx: 'coin' };
+    case 'keepcard': return { emoji: '🔑', title: `${me} keeps a free card!`, line: 'Use it to get out of jail free.', sfx: 'star' };
+    case 'swap': return { emoji: '🔄', title: `${me} swaps spots with ${P(it.with)}!`, line: `${S(it.to).name} is where ${me} is now.`, sfx: 'star' };
+    case 'skipNext': return { emoji: lastCard.emoji, title: lastCard.text, line: `${me} will miss the next turn.`, sfx: 'wah' };
+    case 'skipped': return { emoji: '😴', title: `${me} misses this turn`, line: 'A card said so. See you next time!', sfx: 'wah' };
+    case 'rollAgain': return { emoji: lastCard.emoji, title: lastCard.text, line: `${me} gets another roll.`, sfx: 'star' };
+    case 'freePlace': return { emoji: S(it.space).emoji, title: `${me} gets ${S(it.space).name} free!`, line: it.both ? 'Now you own both. Rent is double!' : `Rent is ${coins(game.rentFor(it.space))}.`, sfx: 'buy' };
     case 'home': return { emoji: S(it.space).emoji, title: `${me} is at home!`, line: `${S(it.space).name} is your place.` + (it.star ? ' It has a gold star.' : ''), sfx: 'chime' };
     case 'star': return it.free
       ? { emoji: '⭐', title: `Free star for ${S(it.space).name}!`, line: `${me}'s rent there is double now.`, sfx: 'star' }
@@ -399,7 +416,14 @@ function describe(it) {
 }
 const cardLine = c => ({
   move: `Go ahead ${c.n} spaces.`, jail: `Go to ${theme().spaces[CT.JAIL].name}!`, start: `Go to ${theme().spaces[0].name}.`, star: 'Get a free gold star.',
+  starTax: `Pay ${coins(c.n)} for each gold star you own.`, perPlace: `Get ${coins(c.n)} for each place you own.`,
+  goto: `Go to ${theme().spaces[c.n] && theme().spaces[c.n].name}.`, nearestOwned: 'Go to the nearest place someone owns. Pay double rent!',
+  back: `Go back ${c.n} spaces.`, jailFree: 'Keep this card. Use it to get out of jail free.', swap: 'Swap spots with a player you pick.',
+  giveFewest: `Give ${coins(c.n)} to the player with the fewest coins.`, takeMost: `Take ${coins(c.n)} from the player with the most coins.`,
+  skip: 'Miss your next turn.', again: 'Roll again!', freePlace: 'Go to the next free place. It is yours for free!',
 }[c.fx]);
+// Cards that show their own words first, because what follows has no card text of its own.
+const CARD_WAITS = new Set(['move', 'start', 'star', 'jail', 'goto', 'nearestOwned', 'back', 'jailFree', 'swap', 'skip', 'again', 'freePlace']);
 
 // ---------- banners ----------
 // A big message that shows for a moment, such as "Mia's turn" or "Final lap!". It never needs a key.
@@ -449,7 +473,8 @@ async function handle(it, myRun) {
       $('#diewrap').dataset.value = '';
       const me = st.players[it.player];
       if (!it.again) await banner({ emoji: t.tokens[me.token].emoji, text: `${me.name}'s turn`, color: COLORS[it.player], ms: 1000, kind: 'turn' });
-      if (it.again) show({ emoji: '🎉', title: 'Doubles! Roll again!', line: `That is double ${it.streak} in a row.`, note: it.streak + 1 >= game.rules.doublesToJail ? `Careful: ${game.rules.doublesToJail} doubles in a row sends you to jail!` : '' }, [{ label: 'Roll!' }]);
+      if (it.again && it.streak === 0) show({ emoji: '🎉', title: 'Roll again!', line: 'A card gave you another roll.' }, [{ label: 'Roll!' }]);
+      else if (it.again) show({ emoji: '🎉', title: 'Doubles! Roll again!', line: `That is double ${it.streak} in a row.`, note: it.streak + 1 >= game.rules.doublesToJail ? `Careful: ${game.rules.doublesToJail} doubles in a row sends you to jail!` : '' }, [{ label: 'Roll!' }]);
       else if (me.inJail) show({ emoji: '🔒', title: `Try ${me.tries + 1} of ${game.rules.jailTries}: roll doubles!`, line: `Two dice the same gets you out. ${me.tries + 1 === game.rules.jailTries ? `Last try! If not, pay ${coins(game.rules.jailFine)}.` : ''}`.trim() }, [{ label: 'Roll!' }]);
       else show({ emoji: '🎲', title: 'Roll the dice!', line: 'Press Space or the big button.' }, [{ label: 'Roll!' }]);
       const a = await ask([{ id: 'roll', label: '🎲 Roll!', big: true }], 'Press Space');
@@ -492,7 +517,7 @@ async function handle(it, myRun) {
       lastCard = t.cards[it.card];
       Sound.sfx('card');
       const c = lastCard;
-      if (c.fx === 'move' || c.fx === 'start' || c.fx === 'star' || c.fx === 'jail') {
+      if (CARD_WAITS.has(c.fx)) {
         show({ emoji: c.emoji, title: c.text, line: cardLine(c) });
         news(`${st.players[it.player].name}: ${c.text}`);
         await okWait((c.text + cardLine(c)).length);
@@ -518,6 +543,39 @@ async function handle(it, myRun) {
       const sp = t.spaces[it.space];
       show({ emoji: '⭐', title: `Add a gold star to ${sp.name}?`, line: `It costs ${coins(it.cost)}. Rent will be double!` }, [{ label: 'Add a star' }, { label: 'No thanks' }]);
       return ask([{ id: 'yes', label: '⭐ Add star', sub: coins(it.cost) }, { id: 'no', label: '❌ No thanks' }], 'Press 1 for a star or 2 for no thanks');
+    }
+    case 'pickplayer': {
+      show({ emoji: '🔄', title: 'Pick a player to swap with', line: lastCard ? lastCard.text : '' }, []);
+      const btns = it.ask.options.map(o => ({ id: o.id, label: t.tokens[st.players[o.player].token].emoji + ' ' + st.players[o.player].name, say: st.players[o.player].name }));
+      return ask(btns, 'Use the arrows and Enter, or press a number');
+    }
+    case 'jailcardask': {
+      const me = st.players[it.player];
+      show({ emoji: '🔑', title: `${me.name} has a free card!`, line: 'Use it to get out of jail now, or keep it and try for doubles?' }, [{ label: 'Use it' }, { label: 'Keep it' }]);
+      return ask([{ id: 'use', label: '🔑 Use it', sub: 'Out now. Roll!' }, { id: 'keep', label: '🎲 Keep it', sub: 'Try for doubles' }], 'Press 1 to use it or 2 to keep it');
+    }
+    case 'back': {
+      const tk = $('#tok' + it.player);
+      for (let k = 0, at = it.from; k < it.steps; k++) {
+        at = (at + SIZE - 1) % SIZE;
+        const [x, y] = slot(at, it.player);
+        tk.style.left = x + '%'; tk.style.top = y + '%';
+        Sound.sfx('step'); await sleep(230);
+      }
+      shown.pos[it.player] = it.to;
+      return;
+    }
+    case 'swap': {
+      for (const [who, to] of [[it.player, it.to], [it.with, it.from]]) {
+        const tk = $('#tok' + who), [x, y] = slot(to, who);
+        tk.classList.add('warp'); tk.style.left = x + '%'; tk.style.top = y + '%'; shown.pos[who] = to;
+      }
+      await sleep(550);
+      document.querySelectorAll('.tok.warp').forEach(e => e.classList.remove('warp'));
+      const d = describe(it);
+      show(d); Sound.sfx(d.sfx); news(`${d.title} ${d.line}`);
+      await okWait((d.title + d.line).length);
+      return;
     }
     case 'pickstar': {
       show({ emoji: '⭐', title: 'Pick a place for a free star', line: lastCard && it.free ? lastCard.text : '' }, []);
@@ -557,6 +615,8 @@ function startGame(fromSetup) {
   if (dup.size !== names.length) { const e = $('#err'); if (e) e.textContent = 'Each player needs a different name.'; return; }
   Sound.unlock(); Sound.setTheme(theme()); Sound.startMusic();
   applyTheme(cfg.theme);
+  // window.CT_CARDS replaces the surprise cards, so a test can draw exactly the card it wants.
+  if (window.CT_CARDS) THEMES[cfg.theme] = { ...THEMES[cfg.theme], cards: window.CT_CARDS };
   // window.CT_SEED makes the dice, the cards and the first player the same every time. The tests use it.
   let lcg = window.CT_SEED;
   const rng = lcg == null ? Math.random : () => (lcg = (lcg * 48271) % 2147483647) / 2147483647;
@@ -653,7 +713,7 @@ function openMenu(kind) {
         h('li', null, '🪙 Land on a place that is owned? Pay rent to its owner.'),
         h('li', null, '👫 Own both places of a pair? Rent is double!'),
         h('li', null, '⭐ A gold star on a place makes its rent double again.'),
-        h('li', null, '🎁 Surprise spaces give you a card.'),
+        h('li', null, '🎁 Surprise spaces give you a card: coins, trips, swapping spots, repairs for your gold stars, a free card for jail, and more.'),
         h('li', null, '🏁 Pass Start to get coins. The player with the fewest coins gets a bonus.'),
         h('li', null, '🔒 Landing on the corner that says to go to jail, or a card, sends you to jail. In jail you get no rent. Roll doubles on one of 3 tries to get out. If you miss all 3, pay 3 coins.'),
         h('li', null, '🏁 A banner says Final lap when the last lap starts.'),
