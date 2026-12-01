@@ -170,3 +170,21 @@ body[data-theme="space"] .cell.gojail { background: #4a2a52; color: #ffd0d0; }
 .pcard.jailed { background: repeating-linear-gradient(90deg, var(--panel) 0 14px, rgba(0,0,0,.08) 14px 17px); }
 .pjail { font-size: .85em; font-weight: 800; color: #c0392b; min-height: 0; }
 .pjail:empty { display: none; }
+
+/* Banners: "Mia's turn" and "Final lap!" */
+#banner { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 calc(var(--bs) * .02); min-width: 52%; max-width: 76%; padding: calc(var(--bs) * .018) calc(var(--bs) * .04); border-radius: calc(var(--bs) * .04); background: var(--bc, var(--accent)); color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.4); box-shadow: 0 8px 30px rgba(0,0,0,.35), 0 0 0 5px rgba(255,255,255,.85); text-align: center; animation: banner-in .35s cubic-bezier(.2,1.4,.4,1); }
+#banner b { font-size: calc(var(--bs) * .06); line-height: 1.1; }
+#banner .bemo { font-size: calc(var(--bs) * .07); }
+#banner small { flex-basis: 100%; font-size: calc(var(--bs) * .024); font-weight: 700; margin-top: 2px; }
+#banner.final { top: 38%; padding: calc(var(--bs) * .03) calc(var(--bs) * .05); background: linear-gradient(135deg, #ff4d6d, #ff9f1c); animation: banner-in .4s cubic-bezier(.2,1.4,.4,1), shake .6s .4s 2; }
+#banner.final b { font-size: calc(var(--bs) * .09); }
+@keyframes banner-in { from { transform: translate(-50%, -50%) scale(.3); opacity: 0; } }
+@keyframes shake { 25% { transform: translate(-50%, -50%) rotate(-2deg); } 75% { transform: translate(-50%, -50%) rotate(2deg); } }
+#lapline.final { color: #d6342c; }
+
+/* Turn order */
+.pnum { font-size: .8em; background: var(--pc); color: #fff; border-radius: 8px; padding: 0 7px; font-weight: 800; }
+.pnum:empty { display: none; }
+.proll { font-size: .85em; font-weight: 700; opacity: .85; }
+.proll:empty { display: none; }
+#setup .note { margin: 0; grid-column: 1 / -1; font-weight: 700; }
