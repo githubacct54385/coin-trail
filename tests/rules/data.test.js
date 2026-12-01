@@ -135,3 +135,18 @@ test('the cards are fair: coin cards balance out, and there are not too many tha
   const helps = t.cards.filter(c => ['gain', 'gainAll', 'perPlace', 'star', 'jailFree', 'again', 'freePlace', 'start', 'goto', 'nearestOwned', 'swap'].includes(c.fx)).length;
   assert.ok(hurts <= helps, `${hurts} hurt, ${helps} help`);
 });
+
+test('there are release notes for the version in package.json', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const version = require('../../package.json').version;
+  const file = path.join(__dirname, '..', '..', 'docs', 'release-notes', `v${version}.md`);
+  assert.ok(fs.existsSync(file), `write docs/release-notes/v${version}.md before you tag the release`);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(text.length > 800, 'the release notes say something');
+  for (const part of ['Play it', 'What is in this version', 'Good to know']) assert.ok(text.includes(part), `the notes have a "${part}" part`);
+});
+
+test('the changelog has a heading for the version in package.json', () => {
+  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'CHANGELOG.md'), 'utf8');
+  assert.match(text, new RegExp('## ' + require('../../package.json').version.replace(/\./g, '\\.')));
+});

@@ -99,13 +99,15 @@ For the repository owner.
 
 **Web link.** In the repository, go to **Settings → Pages** and set **Source** to **GitHub Actions**. The **Publish web link** workflow (`.github/workflows/pages.yml`) then runs on each push to `main`, or by hand from **Actions → Publish web link → Run workflow**. The link is `https://githubacct54385.github.io/coin-trail/`, and it is the link in the README. It copies `index.html`, `css`, `js`, `themes` and `LICENSE` and nothing else.
 
-**ZIP release.** Set the version in `package.json` (for example `0.1.0`), add it to `CHANGELOG.md`, and merge. Then push a matching tag:
+**ZIP release.** Set the version in `package.json` (for example `0.2.0`), move the `Unreleased` lines in `CHANGELOG.md` under a new version heading, and write the release notes in `docs/release-notes/v0.2.0.md` (copy the last one and change it: what the game is, how to play it, what is new, what to know, what is missing). A test fails if the notes file for the version in `package.json` is missing. Merge. Then push a matching tag:
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`.github/workflows/release.yml` checks that the tag matches `package.json`, runs the tests, builds `coin-trail.zip` and attaches it to a new release. The README's "download it" steps use that file.
+`.github/workflows/release.yml` checks that the tag matches `package.json`, runs the tests, builds `coin-trail.zip` and the one-file `coin-trail.html`, and creates a release with both attached. The release page starts with your notes file, followed by the list of changes GitHub makes. The README's "download it" steps use the zip.
+
+If the release step fails, fix the problem, then delete the tag and push it again (`git push --delete origin v0.2.0`, `git tag -d v0.2.0`, then tag and push again), or use **Re-run failed jobs** on the failed run if the failure was a flaky check.
 
 **Protect `main`.** In **Settings → Rules → Rulesets** (or **Branches → Add rule**) for `main`: require a pull request before merging, require the **test** status check to pass, and block force pushes. Do not require `webkit`: it is a warning light.
