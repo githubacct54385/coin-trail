@@ -97,8 +97,15 @@ WebKit on GitHub's Linux machine is not the same as Safari on a Mac. The checks 
 
 For the repository owner.
 
-**Replace `OWNER`** in `README.md` with your GitHub user name.
+**Web link.** In the repository, go to **Settings → Pages** and set **Source** to **GitHub Actions**. The **Publish web link** workflow (`.github/workflows/pages.yml`) then runs on each push to `main`, or by hand from **Actions → Publish web link → Run workflow**. The link is `https://githubacct54385.github.io/coin-trail/`, and it is the link in the README. It copies `index.html`, `css`, `js`, `themes` and `LICENSE` and nothing else.
 
-**Web link.** In the repository, go to **Settings → Pages** and set **Source** to **GitHub Actions**. The **Publish web link** workflow then runs on each push to `main`, or by hand from **Actions → Publish web link → Run workflow**.
+**ZIP release.** Set the version in `package.json` (for example `0.1.0`), add it to `CHANGELOG.md`, and merge. Then push a matching tag:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` checks that the tag matches `package.json`, runs the tests, builds `coin-trail.zip` and attaches it to a new release. The README's "download it" steps use that file.
 
 **Protect `main`.** In **Settings → Rules → Rulesets** (or **Branches → Add rule**) for `main`: require a pull request before merging, require the **test** status check to pass, and block force pushes. Do not require `webkit`: it is a warning light.

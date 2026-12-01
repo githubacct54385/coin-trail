@@ -1,7 +1,7 @@
 # Coin Trail
 
-[![test](https://img.shields.io/github/check-runs/OWNER/coin-trail/main?nameFilter=test&label=test)](https://github.com/OWNER/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
-[![webkit](https://img.shields.io/github/check-runs/OWNER/coin-trail/main?nameFilter=webkit&label=webkit)](https://github.com/OWNER/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
+[![test](https://img.shields.io/github/check-runs/githubacct54385/coin-trail/main?nameFilter=test&label=test)](https://github.com/githubacct54385/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
+[![webkit](https://img.shields.io/github/check-runs/githubacct54385/coin-trail/main?nameFilter=webkit&label=webkit)](https://github.com/githubacct54385/coin-trail/actions/workflows/test.yml?query=branch%3Amain)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A short family board game that runs in a web browser. Two to four players take turns on one computer. Roll the dice, move around the board, buy places, collect rent from the other players, and try not to land in jail. The richest player wins. A game takes about 30 minutes with four players, and about 15 with two. A banner tells you whose turn it is, and when it is the final lap.
@@ -40,12 +40,15 @@ You do not need to install anything or make an account.
 
 ### Option 1: play in your browser
 
-**Play Coin Trail** at `https://OWNER.github.io/coin-trail/` (this link works after the owner turns on GitHub Pages; see [CONTRIBUTING.md](CONTRIBUTING.md#publishing)).
+**[Play Coin Trail](https://githubacct54385.github.io/coin-trail/)**
 
-### Option 2: play without the internet
+That is the latest version from the `main` branch. Nothing to install.
 
-1. Download or clone this repository.
-2. Open the folder and double-click `index.html`.
+### Option 2: download it and play without the internet
+
+1. Open the **Releases** page of this repository and download `coin-trail.zip`.
+2. Unzip it. On a Mac, double-click the ZIP file.
+3. Open the `coin-trail` folder and double-click `index.html`.
 
 Keep the files together: `index.html` needs the `css`, `js` and `themes` folders beside it. Or run `node tools/build.js` and send `dist/coin-trail.html` (one file) to someone.
 
