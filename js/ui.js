@@ -27,7 +27,7 @@ const coins = n => `${n} coin${n === 1 ? '' : 's'}`;
 
 // ---------- settings (kept only while the page is open) ----------
 const cfg = {
-  theme: 'zoo', count: 2, laps: 5, pace: 'quick', first: 'random', autoRead: false,
+  theme: 'zoo', count: 2, laps: 5, pace: 'quick', autoRead: false,
   players: [0, 1, 2, 3].map(i => ({ name: 'Player ' + (i + 1), token: i })),
 };
 const theme = () => THEMES[cfg.theme];
@@ -37,6 +37,9 @@ let input = null;       // what the keyboard is answering right now
 let spoken = '';        // what Read aloud will say
 let mode = 'setup';     // for tests: setup, ask, ok, busy, end
 let lastCard = null;
+let orderShown = false; // true once the opening roll has set the turn order
+let rolling = null;     // who is rolling in the opening roll
+const ORDINAL = ['1st', '2nd', '3rd', '4th'];
 
 const sleepRaw = ms => new Promise(r => setTimeout(r, ms));
 async function sleep(ms) {
@@ -102,10 +105,7 @@ function renderSetup(focusKey) {
             h('button', { type: 'button', 'aria-label': 'Fewer laps', 'data-k': 'lapsdown', onclick: () => { cfg.laps = Math.max(1, cfg.laps - 1); renderSetup('lapsdown'); } }, '−'),
             h('output', { id: 'laps', 'aria-live': 'polite' }, String(cfg.laps)),
             h('button', { type: 'button', 'aria-label': 'More laps', 'data-k': 'lapsup', onclick: () => { cfg.laps = Math.min(12, cfg.laps + 1); renderSetup('lapsup'); } }, '+'))),
-        h('label', null, 'Who goes first? ',
-          h('select', { id: 'first', 'data-k': 'first', onchange: e => { cfg.first = e.target.value === 'random' ? 'random' : Number(e.target.value); } },
-            h('option', { value: 'random', selected: cfg.first === 'random' }, '🎲 By chance'),
-            ...[...Array(cfg.count).keys()].map(i => h('option', { value: String(i), selected: cfg.first === i }, cfg.players[i].name || 'Player ' + (i + 1))))),
+        h('p', { class: 'note', id: 'orderNote' }, '🎲 Everyone rolls the dice to see who goes first. The highest roll goes first.'),
         h('div', { class: 'row' }, h('span', null, 'Turns:'),
           radio('Turn speed', [{ value: 'quick', text: 'Quick', title: 'Messages close by themselves' }, { value: 'calm', text: 'Calm', title: 'Every message waits for OK' }], cfg.pace, pick(v => { cfg.pace = v; }, 'pace'), 'pace')),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'autoread', 'data-k': 'autoread', checked: cfg.autoRead, disabled: !Sound.canSpeak, onchange: e => { cfg.autoRead = e.target.checked; } }), ' Read every message aloud'),
@@ -135,7 +135,7 @@ function playerRow(i, t) {
     h('span', { class: 'dot', title: COLOR_NAMES[i] }, COLOR_NAMES[i]),
     h('input', {
       type: 'text', value: me.name, maxlength: 12, 'aria-label': `Name for player ${i + 1}`, 'data-k': 'name' + i,
-      oninput: e => { me.name = e.target.value; const o = $('#first') && $('#first').options[i + 1]; if (o) o.textContent = me.name || 'Player ' + (i + 1); },
+      oninput: e => { me.name = e.target.value; },
     }),
     h('div', { class: 'toks', role: 'radiogroup', 'aria-label': `Token for player ${i + 1}` },
       t.tokens.map((tk, k) => {
@@ -218,14 +218,24 @@ function renderPlayers(flash) {
   const st = game.state, t = theme(), box = $('#players');
   if (!box.children.length) {
     st.players.forEach(p => box.append(h('div', { class: 'pcard', id: 'pc' + p.i, style: `--pc:${COLORS[p.i]}` },
-      h('div', { class: 'ptop' }, h('span', { class: 'ptok' }, t.tokens[p.token].emoji), h('span', { class: 'pname' }, p.name), h('span', { class: 'pturn' }, '◀ Turn')),
+      h('div', { class: 'ptop' }, h('span', { class: 'pnum' }), h('span', { class: 'ptok' }, t.tokens[p.token].emoji), h('span', { class: 'pname' }, p.name), h('span', { class: 'pturn' }, '◀ Turn')),
+      h('div', { class: 'proll' }),
       h('div', { class: 'pcoins' }, h('span', { class: 'coin' }, '🪙'), h('b', { class: 'cnum' }, '0')),
       h('div', { class: 'pjail' }),
       h('div', { class: 'pplaces' }))));
   }
+  // Once the order is known, the cards are in turn order, each with its place: 1st, 2nd...
+  const orderKey = orderShown ? st.order.join() : '';
+  if (box.dataset.order !== orderKey) {
+    box.dataset.order = orderKey;
+    (orderShown ? st.order : st.players.map(p => p.i)).forEach((i, k) => {
+      const c = $('#pc' + i); box.append(c);
+      c.querySelector('.pnum').textContent = orderShown ? ORDINAL[k] : '';
+    });
+  }
   st.players.forEach(p => {
     const c = $('#pc' + p.i);
-    c.classList.toggle('turn', st.turn === p.i && !st.over);
+    c.classList.toggle('turn', (orderShown ? st.turn : rolling) === p.i && !st.over);
     const num = c.querySelector('.cnum');
     if (shown.coins[p.i] !== p.coins) {
       const d = p.coins - (shown.coins[p.i] ?? p.coins);
@@ -468,6 +478,49 @@ function showWho(i) {
 async function handle(it, myRun) {
   const st = game.state, t = theme();
   switch (it.ev) {
+    case 'orderTurn': {
+      // The opening roll: everyone rolls once, and the highest goes first.
+      const me = st.players[it.player];
+      rolling = it.player;
+      renderPlayers(false);
+      $('#who').replaceChildren(h('span', { class: 'wtok', style: `--pc:${COLORS[it.player]}` }, t.tokens[me.token].emoji), h('span', null, `${me.name} rolls`));
+      $('#who').style.setProperty('--pc', COLORS[it.player]);
+      $('#diewrap').dataset.value = '';
+      show({ emoji: '🎲', title: it.round ? `Tie! ${me.name}, roll again!` : `${me.name}, roll to see who goes first!`, line: 'The highest roll goes first.' }, [{ label: 'Roll!' }]);
+      return ask([{ id: 'roll', label: '🎲 Roll!', big: true }], 'Press Space');
+    }
+    case 'orderRoll': {
+      const me = st.players[it.player];
+      show({ emoji: '🎲', title: `${me.name} rolls…`, line: '' });
+      await rollTo(it.dice);
+      const [a, b] = it.dice;
+      show({ emoji: '🎲', title: `A ${a} and a ${b}!`, line: `${me.name} rolled ${it.n}.` });
+      const pr = $('#pc' + it.player + ' .proll'); if (pr) pr.textContent = `Rolled ${it.n}`;
+      news(`${me.name} rolled ${it.n}.`);
+      await sleep(700);
+      return;
+    }
+    case 'orderTie': {
+      const names = it.players.map(i => st.players[i].name);
+      const who = names.length === 2 ? `${names[0]} and ${names[1]}` : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+      show({ emoji: '🤝', title: `${who} tied with ${it.n}!`, line: names.length === 2 ? 'They roll again.' : 'They all roll again.' });
+      Sound.sfx('bump'); news(`${who} tied with ${it.n}.`);
+      await okWait(who.length + 30);
+      return;
+    }
+    case 'orderDone': {
+      orderShown = true;
+      renderPlayers(false);
+      document.querySelectorAll('.proll').forEach(e => { e.textContent = ''; });
+      const first = st.players[it.order[0]];
+      $('#who').replaceChildren(h('span', { class: 'wtok', style: `--pc:${COLORS[first.i]}` }, t.tokens[first.token].emoji), h('span', null, `${first.name} goes first`));
+      $('#who').style.setProperty('--pc', COLORS[first.i]);
+      const list = it.order.map((i, k) => `${ORDINAL[k]} ${st.players[i].name}`).join(' · ');
+      show({ emoji: '🏆', title: `${first.name} goes first!`, line: list, note: 'Turns go in this order.' });
+      Sound.sfx('fanfare'); news(`${first.name} goes first.`);
+      await okWait(list.length + 30);
+      return;
+    }
     case 'turn': {
       highlight(null); renderPlayers(false); showWho(it.player);
       $('#diewrap').dataset.value = '';
@@ -620,18 +673,22 @@ function startGame(fromSetup) {
   // window.CT_SEED makes the dice, the cards and the first player the same every time. The tests use it.
   let lcg = window.CT_SEED;
   const rng = lcg == null ? Math.random : () => (lcg = (lcg * 48271) % 2147483647) / 2147483647;
-  let first = cfg.first === 'random' ? Math.floor(rng() * cfg.count) : Math.min(cfg.first, cfg.count - 1);
+  if (lcg != null) for (let i = 0; i < 12; i++) rng(); // the first numbers from a small seed are all small
+  // Normally everyone rolls to decide the order. window.CT_FIRST is for tests that switch that off.
+  const first = window.CT_FIRST != null ? Math.min(window.CT_FIRST, cfg.count - 1) : 0;
   // window.CT_RULES lets the tests change a rule, for example CT_RULES = { doublesToJail: 2 }.
   game = CT.create({ players: names, theme: theme(), laps: cfg.laps, first, rules: window.CT_RULES }, rng);
   window.__ct.game = game;
   runId++; const myRun = runId;
+  orderShown = false; rolling = null;
   paused = false; input = null; lastCard = null; banners.length = 0; $('#banner').hidden = true;
   shown = { pos: names.map(() => 0), coins: [] };
   $('#setup').hidden = true; $('#end').hidden = true; $('#game').hidden = false;
   $('#players').replaceChildren(); $('#news').replaceChildren(); $('#choices').replaceChildren();
   buildBoard(); buildDice(); paintCells(); renderPlayers(false); paintTools();
-  show({ emoji: theme().emoji, title: `${names[first].name} goes first!`, line: `${theme().name} time. Have fun!` });
-  news(`${names[first].name} goes first.`);
+  const roll = !window.CT_RULES || window.CT_RULES.rollForOrder !== false;
+  orderShown = !roll;
+  show({ emoji: theme().emoji, title: roll ? 'Roll to see who goes first!' : `${names[first].name} goes first!`, line: `${theme().name} time. Have fun!` });
   mode = 'busy';
   setTimeout(() => loop(myRun), FAST ? 0 : 900);
 }
@@ -707,6 +764,7 @@ function openMenu(kind) {
   if (kind === 'how') {
     m.append(h('h2', null, '❓ How to play'),
       h('ol', { class: 'how' },
+        h('li', null, '🎲 At the start everyone rolls. The highest roll goes first, and play follows the rolls.'),
         h('li', null, '🎲 Roll the two dice. Move that many spaces.'),
         h('li', null, '🎉 Rolled doubles (both dice the same)? Roll again! But 3 doubles in a row sends you to jail.'),
         h('li', null, '🏠 Land on a place nobody owns? You can buy it.'),
@@ -721,7 +779,7 @@ function openMenu(kind) {
         h('li', null, '😊 Nobody goes out. If you cannot pay, pay what you have.')),
       h('p', { class: 'keys' }, 'Keys: Space or Enter = go, 1 2 3 = pick, arrows = move, R = read aloud, M = sound, N = music, Esc = pause'),
       h('button', { type: 'button', class: 'primary', id: 'closemenu', onclick: close }, 'OK'));
-    spoken = 'Roll the two dice and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. Doubles give you another roll, but three doubles in a row sends you to jail. Some spaces send you to jail. In jail you get no rent. Roll doubles on one of three tries to get out, or pay three coins. After the last lap, the most coins and places wins.';
+    spoken = 'Everyone rolls at the start, and the highest roll goes first. Roll the two dice and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. Doubles give you another roll, but three doubles in a row sends you to jail. Some spaces send you to jail. In jail you get no rent. Roll doubles on one of three tries to get out, or pay three coins. After the last lap, the most coins and places wins.';
   } else {
     m.append(h('h2', null, '⏸️ Paused'),
       h('button', { type: 'button', class: 'primary', id: 'resume', onclick: close }, '▶️ Go on'),

@@ -58,6 +58,7 @@ const DEFAULT_RULES = {
   jailFine: 3,      // coins to pay when the last try fails
   doublesAgain: true, // rolling doubles gives you another roll
   doublesToJail: 3, // this many doubles in a row sends you to jail
+  rollForOrder: true, // everyone rolls at the start. The highest roll goes first, and play follows the rolls.
   rentCap: 99,      // the most one visit can cost
   starCost: 0.5,    // a gold star costs this share of the place price, rounded up
   maxTurns: 900,    // a safety stop, never reached in normal play
@@ -94,15 +95,18 @@ function create(opts, rng = Math.random) {
   const n = opts.players.length;
   if (n < 2 || n > 4) throw new Error('Coin Trail is for 2 to 4 players');
   const first = opts.first || 0;
+  const seat = Array.from({ length: n }, (_, k) => (first + k) % n); // the order, until the opening roll sets it
   const state = {
     n, rules, first,
-    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins + rules.seatBonus * ((i - (opts.first || 0) + opts.players.length) % opts.players.length), laps: 0, turns: 0, inJail: false, tries: 0, jailCards: 0, skip: false, extra: false })),
+    order: seat,       // who plays in what order: order[0] goes first
+    players: opts.players.map((p, i) => ({ i, name: p.name, token: p.token, pos: 0, coins: rules.startCoins, laps: 0, turns: 0, inJail: false, tries: 0, jailCards: 0, skip: false, extra: false })),
     owner: Array(SIZE).fill(-1),
     star: Array(SIZE).fill(false),
     turn: first,       // whose turn it is
     turns: 0,          // turns taken in the whole game
     rolls: 0,          // rolls of the dice in the whole game (doubles give extra rolls)
     finalLap: false,   // true once the first player has started the last lap
+    rollOffTotals: {}, // the opening roll for turn order: each player's latest total
     over: false, winners: [], scores: [],
   };
   let deck = [], deckAt = 0;
@@ -403,10 +407,49 @@ function create(opts, rng = Math.random) {
     state.winners = state.scores.filter(s => s.total === best).map(s => s.player);
   }
 
+  // The player who plays after player i.
+  const nextOf = i => state.order[(state.order.indexOf(i) + 1) % n];
+
+  // Everyone rolls the dice. The highest total goes first, and play follows the totals, highest to lowest.
+  // Players who tie roll again, only against each other, until the tie is gone.
+  function* rankByRolling(group, round = 0) {
+    if (group.length < 2) return group;
+    const total = {};
+    for (const i of group) {
+      yield { ev: 'orderTurn', player: i, round, ask: { kind: 'roll', player: i, options: [{ id: 'roll' }] } };
+      const dice = Array.from({ length: rules.dice }, () => 1 + Math.floor(rng() * 6));
+      total[i] = dice.reduce((x, y) => x + y, 0);
+      yield { ev: 'orderRoll', player: i, dice, n: total[i], round };
+    }
+    const sorted = group.slice().sort((x, y) => total[y] - total[x]);
+    const out = [];
+    for (let k = 0; k < sorted.length;) {
+      let j = k;
+      while (j < sorted.length && total[sorted[j]] === total[sorted[k]]) j++;
+      const tied = sorted.slice(k, j);
+      if (tied.length === 1 || round >= 20) out.push(...tied); // round 20 is a safety stop, never reached in play
+      else {
+        yield { ev: 'orderTie', players: tied, n: total[tied[0]], round, wait: true };
+        out.push(...(yield* rankByRolling(tied, round + 1)));
+      }
+      k = j;
+    }
+    group.forEach(i => { if (state.rollOffTotals[i] === undefined) state.rollOffTotals[i] = total[i]; }); // the first round's totals are the ones shown
+    return out;
+  }
+
   function* run() {
-    const lastSeat = (first + n - 1) % n;
+    if (rules.rollForOrder) {
+      // The opening roll. The order that comes out of it is the turn order for the whole game.
+      state.order = yield* rankByRolling(state.players.map(p => p.i));
+      state.first = state.order[0]; state.turn = state.order[0];
+      yield { ev: 'orderDone', order: state.order.slice(), totals: { ...state.rollOffTotals }, wait: true };
+    }
+    // Later players can start with a few extra coins, to even out the first player's head start.
+    if (rules.seatBonus) state.order.forEach((i, k) => { state.players[i].coins += rules.seatBonus * k; });
+    const lastSeat = state.order[n - 1];
     // With a one lap game, the last lap is the first one.
-    if (rules.laps <= 1) { state.finalLap = true; yield { ev: 'finalLap', player: first, laps: rules.laps, atStart: true }; }
+    if (rules.laps <= 1) { state.finalLap = true; yield { ev: 'finalLap', player: state.order[0], laps: rules.laps, atStart: true }; }
     while (!state.over) {
       const p = state.players[state.turn];
       let streak = 0; // doubles in a row this turn
@@ -418,7 +461,7 @@ function create(opts, rng = Math.random) {
         p.turns++; state.turns++;
         const doneNow = state.players.every(q => q.laps >= rules.laps);
         if ((p.i === lastSeat && doneNow) || state.turns >= rules.maxTurns) { finish(); break; }
-        state.turn = (state.turn + 1) % n;
+        state.turn = nextOf(state.turn);
         continue;
       }
       if (p.inJail && p.jailCards > 0) {
@@ -473,7 +516,7 @@ function create(opts, rng = Math.random) {
       // The game ends at the end of a round, so everyone has had the same number of turns.
       const done = state.players.every(q => q.laps >= rules.laps);
       if ((p.i === lastSeat && done) || state.turns >= rules.maxTurns) { finish(); break; }
-      state.turn = (state.turn + 1) % n;
+      state.turn = nextOf(state.turn);
     }
     yield { ev: 'end', scores: state.scores, winners: state.winners };
   }

@@ -41,8 +41,24 @@ const out = path.join(__dirname, '..', 'docs', 'screenshots');
     await page.close();
   }
 
+  // The opening roll has picked the order.
+  ({ page } = await open(browser, { fast: false, width: 1280, height: 720, seed: 5 }));
+  await page.fill('[data-k="name0"]', 'Mia');
+  await page.fill('[data-k="name1"]', 'Sam');
+  await page.click('[data-k="count-3"]');
+  await page.fill('[data-k="name2"]', 'Lee');
+  await page.click('#start');
+  for (let i = 0; i < 400; i++) {
+    const m = await mode(page);
+    if (m === 'ok' && /^\w+ goes first!$/.test(await page.textContent('#mtitle'))) break;
+    if (m === 'ask') { await page.keyboard.press('1'); await page.waitForTimeout(250); } else if (m === 'ok') await page.keyboard.press('Enter'); else await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(600);
+  await shot(page, 'turn-order');
+  await page.close();
+
   // The Final lap banner, in a one lap game.
-  ({ page } = await open(browser, { fast: false, width: 1280, height: 720, seed: 4, rules: { laps: 1 } }));
+  ({ page } = await open(browser, { fast: false, width: 1280, height: 720, seed: 4, rules: { laps: 1, rollForOrder: false } }));
   await page.click('[data-k="theme-park"]');
   await page.click('#start');
   await page.waitForSelector('#banner:not([hidden])');

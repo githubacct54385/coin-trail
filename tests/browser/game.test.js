@@ -67,13 +67,12 @@ test('the number of laps can be changed on the first screen', async () => {
 });
 
 test('names and tokens are used, and two players cannot share a token', async () => {
-  const { page } = await open(browser);
+  const { page } = await open(browser, { rules: { rollForOrder: false }, first: 1 }); // no opening roll, so Sam goes first
   await page.fill('[data-k="name0"]', 'Mia');
   await page.fill('[data-k="name1"]', 'Sam');
   assert.equal(await page.locator('[data-k="tok1-0"]').isDisabled(), true, 'the lion is taken');
   await page.click('[data-k="tok0-5"]');
   assert.equal(await page.locator('[data-k="tok1-5"]').isDisabled(), true);
-  await page.selectOption('#first', '1');
   await page.click('#start');
   await page.waitForFunction(() => window.__ct.mode === 'ask');
   assert.match(await page.textContent('#who'), /Sam's turn/);
@@ -135,7 +134,7 @@ test('Space rolls the die, 1 and 2 answer, arrows and Enter work too', async () 
 });
 
 test('Esc pauses and the game waits; Esc again goes on', async () => {
-  const { page } = await open(browser);
+  const { page } = await open(browser, { rules: { rollForOrder: false } }); // start straight on the first turn
   await page.click('#start');
   await page.waitForFunction(() => window.__ct.mode === 'ask');
   await page.keyboard.press('Escape');
@@ -411,10 +410,9 @@ test('music plays in every theme and the sound effects make sound, without clipp
 });
 
 test("a banner says whose turn it is each time play moves on, with the player's own name", async () => {
-  const { page, errors } = await open(browser, { seed: 99 });
+  const { page, errors } = await open(browser, { seed: 99, rules: { rollForOrder: false }, first: 0 });
   await page.fill('[data-k="name0"]', 'Mia');
   await page.fill('[data-k="name1"]', 'Sam');
-  await page.selectOption('#first', '0');
   await page.click('#start');
   for (let i = 0; i < 3000; i++) {
     const m = await mode(page);
@@ -432,10 +430,9 @@ test("a banner says whose turn it is each time play moves on, with the player's 
 });
 
 test('the banner shows with the right name and colour on screen', async () => {
-  const { page } = await open(browser, { fast: false, seed: 5 });
+  const { page } = await open(browser, { fast: false, seed: 5, rules: { rollForOrder: false }, first: 1 });
   await page.fill('[data-k="name0"]', 'Mia');
   await page.fill('[data-k="name1"]', 'Sam');
-  await page.selectOption('#first', '1');
   await page.click('#start');
   await page.waitForSelector('#banner:not([hidden])', { timeout: 5000 });
   assert.match(await page.textContent('#banner'), /Sam's turn/);
@@ -467,7 +464,7 @@ test('the Final lap banner shows once, when the first player starts the last lap
 });
 
 test('the lap line says Final lap once the last lap has started', async () => {
-  const { page } = await open(browser, { seed: 21 });
+  const { page } = await open(browser, { seed: 21, rules: { rollForOrder: false } }); // start straight on the first turn
   await page.click('[data-k="lapsdown"]');
   for (let i = 0; i < 3; i++) await page.click('[data-k="lapsdown"]');
   assert.equal(await page.textContent('#laps'), '1');
@@ -608,4 +605,127 @@ test('a whole game with every kind of card plays with the keyboard, in each them
     assert.deepEqual(errors, [], theme);
     await page.close();
   }
+});
+
+// ---------- who goes first ----------
+// Find, with the game's own rules, a seed whose opening roll has a tie.
+const tieSeed = () => {
+  const CT = require('../../js/engine.js'), zoo = require('../../themes/zoo.js');
+  for (let seed = 1; seed < 500; seed++) {
+    let lcg = seed; const rng = () => (lcg = (lcg * 48271) % 2147483647) / 2147483647;
+    for (let i = 0; i < 12; i++) rng(); // the same warm-up the game does
+    const g = CT.create({ players: [{ name: 'a', token: 0 }, { name: 'b', token: 1 }, { name: 'c', token: 2 }], theme: zoo, rules: { rollForOrder: true } }, rng);
+    let step = g.flow.next();
+    while (!step.done && step.value.ev !== 'turn') {
+      if (step.value.ev === 'orderTie') return seed;
+      step = g.flow.next(step.value.ask ? 'roll' : undefined);
+    }
+  }
+};
+
+test('at the start everyone rolls, one at a time, and the highest roll goes first', async () => {
+  const { page, errors } = await open(browser, { seed: 5 });
+  await page.fill('[data-k="name0"]', 'Mia');
+  await page.fill('[data-k="name1"]', 'Sam');
+  await page.click('[data-k="count-3"]');
+  await page.fill('[data-k="name2"]', 'Lee');
+  await page.click('#start');
+  const rolled = [];
+  for (let i = 0; i < 400; i++) {
+    const m = await mode(page);
+    if (m === 'ask') {
+      const title = await page.textContent('#mtitle');
+      if (/roll to see who goes first/.test(title)) {
+        rolled.push(title.split(',')[0]);
+        assert.match(await page.textContent('#who'), /rolls/);
+        assert.equal(await page.evaluate(() => window.__ct.game.state.turns), 0);
+        await page.keyboard.press('1');
+        continue;
+      }
+      break; // the first real turn
+    }
+    if (m === 'ok') {
+      if (/goes first/.test(await page.textContent('#mtitle'))) break;
+      await page.keyboard.press('Enter');
+    } else await page.waitForTimeout(2);
+  }
+  assert.deepEqual(rolled, ['Mia', 'Sam', 'Lee'], 'everyone rolled, in seat order');
+  assert.match(await page.textContent('#mtitle'), /goes first!/);
+  const order = await page.evaluate(() => window.__ct.game.state.order);
+  const names = ['Mia', 'Sam', 'Lee'];
+  assert.equal(await page.textContent('#mtitle'), names[order[0]] + ' goes first!');
+  assert.match(await page.textContent('#mline'), new RegExp(`1st ${names[order[0]]} · 2nd ${names[order[1]]} · 3rd ${names[order[2]]}`));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the highest roller really goes first, and turns follow the order of the rolls', async () => {
+  const { page, errors } = await open(browser, { seed: 14 });
+  await page.click('[data-k="count-4"]');
+  await page.click('#start');
+  const turns = [];
+  let totals = null;
+  for (let i = 0; i < 3000 && turns.length < 9; i++) {
+    const m = await mode(page);
+    if (m === 'ask') {
+      if (!/roll to see|roll again/.test(await page.textContent('#mtitle'))) turns.push(await page.evaluate(() => window.__ct.game.state.turn));
+      await page.keyboard.press((await page.evaluate(() => window.__ct.q.buttons.length)) === 2 ? '2' : '1');
+    } else if (m === 'ok') { await page.keyboard.press('Enter'); } else await page.waitForTimeout(2);
+  }
+  const { order, first } = await page.evaluate(() => ({ order: window.__ct.game.state.order, first: window.__ct.game.state.first }));
+  assert.equal(order[0], first);
+  assert.equal(turns[0], order[0], 'the first turn is the highest roller');
+  // The first four turns visit the players in the order, with doubles possibly repeating a player.
+  const visited = turns.filter((t, k) => k === 0 || t !== turns[k - 1]).slice(0, 8);
+  visited.forEach((t, k) => assert.equal(t, order[k % 4], `turn ${k}`));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the player cards line up in turn order, with 1st, 2nd and so on', async () => {
+  const { page } = await open(browser, { seed: 31 });
+  await page.click('[data-k="count-3"]');
+  await page.click('#start');
+  await playUntilTitle(page, /^\w+ goes first!$/, { answer: () => '1' });
+  const order = await page.evaluate(() => window.__ct.game.state.order);
+  const cards = await page.$$eval('#players .pcard', els => els.map(e => ({ id: e.id, num: e.querySelector('.pnum').textContent })));
+  assert.deepEqual(cards.map(c => c.id), order.map(i => 'pc' + i));
+  assert.deepEqual(cards.map(c => c.num), ['1st', '2nd', '3rd']);
+  await page.close();
+});
+
+test('during the opening roll, the player who is rolling is marked, and shows what they rolled', async () => {
+  const { page } = await open(browser, { seed: 31 });
+  await page.click('[data-k="count-3"]');
+  await page.click('#start');
+  await page.waitForFunction(() => window.__ct.mode === 'ask');
+  assert.equal(await page.locator('#pc0.turn').count(), 1);
+  await page.keyboard.press('1');
+  await page.waitForFunction(() => document.querySelector('#pc1.turn') !== null, null, { timeout: 5000 });
+  assert.match(await page.textContent('#pc0 .proll'), /Rolled \d+/);
+  await page.close();
+});
+
+test('players who tie roll again, and the screen says so', async () => {
+  const seed = tieSeed();
+  assert.ok(seed, 'found a seed with a tie');
+  const { page, errors } = await open(browser, { seed });
+  await page.fill('[data-k="name0"]', 'Mia');
+  await page.fill('[data-k="name1"]', 'Sam');
+  await page.click('[data-k="count-3"]');
+  await page.fill('[data-k="name2"]', 'Lee');
+  await page.click('#start');
+  assert.ok(await playUntilTitle(page, /tied with \d+!/, { answer: () => '1', limit: 400 }), 'a tie was announced');
+  assert.match(await page.textContent('#mline'), /roll again/i);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /Tie! \w+, roll again!/.test(document.getElementById('mtitle').textContent), null, { timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the first screen no longer asks who goes first, and says everyone rolls', async () => {
+  const { page } = await open(browser);
+  assert.equal(await page.locator('#first').count(), 0);
+  assert.match(await page.textContent('#orderNote'), /Everyone rolls the dice to see who goes first/);
+  await page.close();
 });

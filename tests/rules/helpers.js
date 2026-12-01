@@ -11,7 +11,9 @@ const THEMES = {
 // The same seed always gives the same game, so a failing game can be played again.
 function random(seed) {
   let s = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
-  return () => (s = (s * 48271) % 2147483647) / 2147483647;
+  const next = () => (s = (s * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 12; i++) next(); // the first numbers from a small seed are all small, so skip them
+  return next;
 }
 
 const players = n => Array.from({ length: n }, (_, i) => ({ name: 'p' + i, token: String(i) }));

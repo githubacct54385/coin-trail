@@ -10,7 +10,7 @@ const GAME = pathToFileURL(path.join(__dirname, '..', '..', 'index.html')).href;
 
 // Opens the game from the file, the same way a player does. fast skips the waiting and animation.
 // auto is how long, in milliseconds, a message waits before it closes by itself in a fast test.
-async function open(browser, { width = 1280, height = 720, fast = true, auto = null, query = '', seed = null, rules = null, cards = null } = {}) {
+async function open(browser, { width = 1280, height = 720, fast = true, auto = null, query = '', seed = null, rules = null, cards = null, first = null } = {}) {
   const page = await browser.newPage({ viewport: { width, height } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -18,6 +18,7 @@ async function open(browser, { width = 1280, height = 720, fast = true, auto = n
   page.on('request', r => /^https?:/.test(r.url()) && errors.push('the game asked the internet for ' + r.url()));
   await page.addInitScript(([f, a]) => { window.CT_FAST = f; if (a != null) window.CT_AUTO = a; }, [fast, auto]);
   if (cards) await page.addInitScript(c => { window.CT_CARDS = c; }, cards);
+  if (first != null) await page.addInitScript(f => { window.CT_FIRST = f; }, first);
   if (rules) await page.addInitScript(r => { window.CT_RULES = r; }, rules);
   // A seed makes the dice, the cards and the first player the same every time.
   if (seed != null) await page.addInitScript(sd => { window.CT_SEED = sd; }, seed);

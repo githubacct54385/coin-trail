@@ -19,6 +19,8 @@ Pick a theme when you start. The rules are the same, but the names, pictures, co
 | Set up the game | Go to jail! |
 | --- | --- |
 | ![The first screen with theme, players, names and tokens](docs/screenshots/setup.png) | ![A player has gone to jail. The jail is in the top right corner of the board and the player card shows the tries.](docs/screenshots/jail.png) |
+| **Everyone rolls to see who goes first** | |
+| ![After everyone rolled, the highest roller goes first and the cards show 1st, 2nd and 3rd](docs/screenshots/turn-order.png) | |
 | **The last lap** | **Count the coins at the end** |
 | ![A big Final lap banner over the Fun Park board](docs/screenshots/final-lap.png) | ![The winner screen with each player's coins and places](docs/screenshots/winner.png) |
 
@@ -49,6 +51,7 @@ Keep the files together: `index.html` needs the `css`, `js` and `themes` folders
 
 ### The rules in one minute
 
+- At the start, **everyone rolls**. The highest roll goes first, and play follows the order of the rolls.
 - Roll the two dice and move that many spaces. **Doubles** (both dice the same) give you another roll, but **3 doubles in a row** send you to jail.
 - Land on a place nobody owns? You can **buy** it.
 - Land on a place someone owns? Pay them **rent**.

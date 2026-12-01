@@ -20,7 +20,8 @@ const card = (fx, n = 0) => ({ emoji: '🃏', text: 'x', fx, n });
 
 // Starts a game, lets the test change the state, and answers each question from a list.
 function start({ n = 2, rolls = [4], cards, setup, laps, rules } = {}) {
-  const game = CT.create({ players: players(n), theme: cards ? themeWith(cards) : THEMES.zoo, first: 0, laps, rules }, scripted(rolls));
+  // These tests start with player 0, so they skip the opening roll that decides the order.
+  const game = CT.create({ players: players(n), theme: cards ? themeWith(cards) : THEMES.zoo, first: 0, laps, rules: { rollForOrder: false, ...rules } }, scripted(rolls));
   if (setup) setup(game.state);
   return game;
 }
@@ -750,9 +751,127 @@ test('games with all the new cards in play follow the rules', () => {
 
 test('later players can be given extra starting coins (off by default)', () => {
   const plain = start({ n: 3 });
+  plain.flow.next();
   assert.deepEqual(plain.state.players.map(p => p.coins), [20, 20, 20]);
   const bonus = start({ n: 3, rules: { seatBonus: 1 } });
+  bonus.flow.next();
   assert.deepEqual(bonus.state.players.map(p => p.coins), [20, 21, 22]);
+});
+
+// ---------- who goes first ----------
+// The opening roll: everyone rolls two dice, highest first, and play follows the totals.
+function openingRoll({ n = 3, rolls, rules, first = 0 }) {
+  const g = CT.create({ players: players(n), theme: THEMES.zoo, first, rules }, scripted(rolls));
+  const items = [];
+  let step = g.flow.next();
+  while (!step.done && step.value.ev !== 'turn') {
+    items.push(step.value);
+    step = g.flow.next(step.value.ask ? 'roll' : undefined);
+  }
+  return { g, items, firstTurn: step.value };
+}
+
+test('everyone rolls at the start, one at a time, in seat order', () => {
+  const { items } = openingRoll({ rolls: [[1, 2], [5, 6], [3, 4]] });
+  assert.deepEqual(evs(items, 'orderTurn').map(t => t.player), [0, 1, 2]);
+  assert.deepEqual(evs(items, 'orderRoll').map(r => r.n), [3, 11, 7]);
+  assert.equal(evs(items, 'orderRoll').every(r => r.dice.length === 2), true);
+});
+
+test('the highest roll goes first, and play follows the rolls from high to low', () => {
+  const { g, items, firstTurn } = openingRoll({ rolls: [[1, 2], [5, 6], [3, 4]] });
+  assert.deepEqual(g.state.order, [1, 2, 0]);
+  assert.equal(g.state.first, 1);
+  assert.equal(g.state.turn, 1);
+  assert.equal(firstTurn.player, 1, 'the first turn is the highest roller');
+  const done = evs(items, 'orderDone')[0];
+  assert.deepEqual(done.order, [1, 2, 0]);
+  assert.deepEqual(done.totals, { 0: 3, 1: 11, 2: 7 });
+});
+
+test('turns go round in the order of the rolls', () => {
+  // Order will be [2, 0, 1]. Then each turn is a plain roll that does not move onto anything that asks.
+  const g = CT.create({ players: players(3), theme: THEMES.zoo }, scripted([[1, 4], [1, 2], [6, 5], [1, 3], [1, 3], [1, 3], [1, 3], [1, 3], [1, 3]]));
+  const seq = [];
+  let step = g.flow.next();
+  while (!step.done && seq.length < 7) {
+    const it = step.value;
+    if (it.ev === 'turn') seq.push(it.player);
+    step = g.flow.next(it.ask ? (it.ask.kind === 'roll' ? 'roll' : 'no') : undefined);
+  }
+  assert.deepEqual(seq, [2, 0, 1, 2, 0, 1, 2]);
+});
+
+test('players who tie roll again, only against each other', () => {
+  // p0 and p1 tie on 7, p2 rolled 3. p0 and p1 roll again: p0 rolls 5, p1 rolls 9.
+  const { g, items } = openingRoll({ rolls: [[3, 4], [3, 4], [1, 2], [2, 3], [4, 5]] });
+  assert.equal(evs(items, 'orderTie').length, 1);
+  assert.deepEqual(evs(items, 'orderTie')[0].players, [0, 1]);
+  assert.deepEqual(evs(items, 'orderTurn').map(t => [t.player, t.round]), [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1]]);
+  assert.deepEqual(g.state.order, [1, 0, 2]);
+});
+
+test('a tie for last place is broken too, so the order is clear', () => {
+  const { g, items } = openingRoll({ rolls: [[6, 6], [1, 2], [1, 2], [3, 4], [1, 2]] });
+  assert.deepEqual(evs(items, 'orderTie')[0].players, [1, 2]);
+  assert.deepEqual(g.state.order, [0, 1, 2]);
+});
+
+test('a tie can need more than one more roll, and a tie of everyone rolls everyone again', () => {
+  const { g, items } = openingRoll({ n: 2, rolls: [[3, 4], [3, 4], [2, 5], [2, 5], [1, 2], [6, 5]] });
+  assert.equal(evs(items, 'orderTie').length, 2);
+  assert.deepEqual(g.state.order, [1, 0]);
+  const all = openingRoll({ n: 3, rolls: [[2, 3], [2, 3], [2, 3], [1, 1], [3, 3], [2, 2]] });
+  assert.deepEqual(evs(all.items, 'orderTie')[0].players, [0, 1, 2]);
+  assert.deepEqual(all.g.state.order, [1, 2, 0]);
+});
+
+test('doubles in the opening roll count as the total and nothing more', () => {
+  const { g, items } = openingRoll({ n: 2, rolls: [[3, 3], [1, 2]] });
+  assert.equal(evs(items, 'orderRoll')[0].n, 6);
+  assert.deepEqual(g.state.order, [0, 1]);
+  assert.equal(g.state.rolls, 0, 'the opening roll is not a turn');
+  assert.equal(g.state.turns, 0);
+});
+
+test('the opening roll can be switched off, and then the chosen first player goes first', () => {
+  const g = CT.create({ players: players(3), theme: THEMES.zoo, first: 2, rules: { rollForOrder: false } }, scripted([]));
+  const it = g.flow.next().value;
+  assert.equal(it.ev, 'turn');
+  assert.equal(it.player, 2);
+  assert.deepEqual(g.state.order, [2, 0, 1]);
+});
+
+test('later players start with extra coins by turn order, not by seat', () => {
+  const { g } = openingRoll({ rolls: [[1, 2], [5, 6], [3, 4]], rules: { seatBonus: 1 } });
+  assert.deepEqual(g.state.players.map(p => p.coins), [22, 20, 21], 'order was 1, 2, 0');
+});
+
+test('the game ends at the end of a round in turn order, so everyone has the same number of turns', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const S = play({ n: 2 + (seed % 3), seed, laps: 2 }).state;
+    assert.equal(new Set(S.players.map(p => p.turns)).size, 1, `seed ${seed}`);
+    assert.equal(S.order.length, S.n);
+    assert.equal(new Set(S.order).size, S.n, 'everyone is in the order once');
+  }
+});
+
+test('every real game has an opening roll before any turn, and the first turn is the winner', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const seen = [];
+    play({ n: 2 + (seed % 3), seed, watch: (it, g) => {
+      seen.push(it.ev);
+      if (it.ev === 'turn' && seen.filter(e => e === 'turn').length === 1) assert.equal(it.player, g.state.order[0]);
+    } });
+    assert.ok(seen.indexOf('orderDone') >= 0 && seen.indexOf('orderDone') < seen.indexOf('turn'), `seed ${seed}`);
+    assert.equal(seen.filter(e => e === 'orderDone').length, 1);
+  }
+});
+
+test('over many games, every seat goes first about equally often', () => {
+  const n = 4, first = Array(n).fill(0), N = 800;
+  for (let seed = 1; seed <= N; seed++) first[play({ n, seed: seed * 7, laps: 1 }).state.first]++;
+  for (const c of first) assert.ok(Math.abs(c / N - 1 / n) < 0.06, first.join(' '));
 });
 
 // ---------- the end ----------

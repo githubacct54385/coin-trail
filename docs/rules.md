@@ -31,6 +31,12 @@ The 16 places come in **8 pairs**. A pair is two places with the same colored st
 | 7 | 5 and 6 | 3 and 3 |
 | 8 | 6 and 6 | 3 and 3 |
 
+## Who goes first
+
+At the start, **every player rolls the two dice once**, one at a time. The **highest total goes first**, and play then goes **in order of the rolls**, from the highest to the lowest. The cards on the right of the screen line up in that order, marked 1st, 2nd, 3rd and 4th.
+
+If players **tie**, only the tied players roll again, until the tie is gone, so the order is always clear. Doubles in this opening roll are just a total. The opening roll is not a turn.
+
 ## Your turn
 
 1. **Roll** the two dice and move that many spaces (2 to 12).
@@ -126,7 +132,7 @@ All the numbers are at the top of `js/engine.js` (`DEFAULT_RULES`, `BOARD` and `
 
 | Number | Value |
 | --- | --- |
-| Starting coins | 20 |
+| Starting coins | 20 (everyone) |
 | Laps | 5 |
 | Dice | 2 |
 | Coins for Start | 3 |
