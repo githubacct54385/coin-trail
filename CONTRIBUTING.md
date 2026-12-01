@@ -57,7 +57,7 @@ A failing rules test prints a `seed` number. The same seed plays the same game a
 All numbers are at the top of `js/engine.js` (`DEFAULT_RULES` and `BOARD`). `npm run simulate` plays 5,000 games per row for 2, 3 and 4 players with three pretend play styles, and prints:
 
 - **turns** and **minutes**: the minutes use a guess of 13 seconds per turn
-- **wins by player**: should be close to equal
+- **wins by turn order**: the first player to the last. Expect a small first-player edge (about 28% for first and 21% for last with 4 players) because the first player reaches the places first. `seatBonus` in `DEFAULT_RULES` gives later players extra starting coins if you want to even it out.
 - **half-way leader wins**: how often the player ahead at half time wins. About 70% is expected in a short game; much higher means a runaway.
 - **rent short**: how often a player could not pay all of a rent
 

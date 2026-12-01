@@ -53,7 +53,7 @@ Keep the files together: `index.html` needs the `css`, `js` and `themes` folders
 - Land on a place nobody owns? You can **buy** it.
 - Land on a place someone owns? Pay them **rent**.
 - Own **both places of a pair**? Rent is **double**. Add a **gold star** and it doubles again.
-- **Surprise** spaces give you a card. Some cards, and one corner of the board, send you to **jail**.
+- **Surprise** spaces give you a card. There are 35 different ones: get or pay coins, go to a space, swap spots with a player, pay **repairs for every gold star you own**, keep a get-out-of-jail-free card, roll again, miss a turn, and more. Some cards, and one corner of the board, send you to **jail**.
 - In jail you cannot collect rent. Roll **doubles** on one of your 3 tries to get out. If you miss all 3, pay 3 coins.
 - Pass **Start** to get coins. The player with the fewest coins gets a bonus.
 - Nobody goes out. If you cannot pay, pay what you have.

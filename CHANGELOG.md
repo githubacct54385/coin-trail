@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 15 new kinds of surprise card in every theme (35 cards each): repairs (pay for each gold star), a bonus for each place, go to a named space, visit a busy place for double rent, go back, a keepable get-out-of-jail-free card, swap spots, be kind to the player with the fewest coins, take a coin from the richest, miss a turn, roll again, and a free place.
+- `window.CT_CARDS` lets tests draw exact cards. `seatBonus` is a new rule (off) that gives later players extra starting coins. The simulator now shows wins by turn order.
+
 - Doubles: roll doubles and roll again. Three doubles in a row send you to jail. (Doubles in jail still just free you.)
 - A banner at each change of turn, such as "Mia's turn", and a "Final lap!" banner when the first player starts the last lap.
 - Tests can set rules and a seed with `window.CT_RULES` and `window.CT_SEED`.

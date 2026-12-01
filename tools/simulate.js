@@ -36,7 +36,7 @@ function row(n, style, laps) {
     });
     const S = game.state;
     turns += S.turns; rolls += S.rolls; lens.push(S.rolls);
-    if (S.winners.length > 1) ties++; else { wins[S.winners[0]]++; if (snap === S.winners[0]) { early++; } }
+    if (S.winners.length > 1) ties++; else { wins[(S.winners[0] - S.first + n) % n]++; if (snap === S.winners[0]) { early++; } }
     if (snap !== null && snap >= 0) earlyN++;
     const totals = S.scores.map(s => s.total).sort((a, b) => b - a);
     margin += totals[0] - totals[1]; spread += totals[0] - totals[n - 1];
@@ -45,13 +45,12 @@ function row(n, style, laps) {
   }
   const avgTurns = turns / GAMES, avgRolls = rolls / GAMES;
   const seatsFirst = wins.map(w => w / GAMES);
-  // Seats are numbered from the first player in turn order (seed % n makes the real first player vary,
-  // so index here is the player number, and the starting seat is even across games).
+  // Wins are counted by turn order, so the first player is always first. This shows any first-player advantage.
   return {
     players: n, style, laps: laps || 4,
     turns: one(avgTurns), rolls: one(avgRolls), minutes: one(avgRolls * SECONDS_PER_TURN / 60),
     'min-max rolls': `${Math.min(...lens)}-${Math.max(...lens)}`,
-    'wins by player': seatsFirst.map(pct).join(' '),
+    'wins by turn order (1st to last)': seatsFirst.map(pct).join(' '),
     ties: pct(ties / GAMES),
     'half-way leader wins': pct(early / Math.max(1, earlyN)),
     'avg win margin': one(margin / GAMES),

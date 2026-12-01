@@ -62,9 +62,11 @@ for (const t of themes) {
     assert.equal(new Set(names).size, 16, 'place names are different');
   });
 
-  test(`theme ${t.id}: 15 to 20 cards with short words and a picture each, two that send you to jail`, () => {
+  test(`theme ${t.id}: 30 to 40 cards with short words and a picture each, two that send you to jail`, () => {
     assert.equal(t.cards.filter(c => c.fx === 'jail').length, 2);
-    assert.ok(t.cards.length >= 15 && t.cards.length <= 20, `${t.cards.length} cards`);
+    assert.ok(t.cards.length >= 30 && t.cards.length <= 40, `${t.cards.length} cards`);
+    // Every kind of card is in every theme.
+    for (const fx of CT.CARD_FX) assert.ok(t.cards.some(c => c.fx === fx), `no ${fx} card`);
     for (const c of t.cards) {
       assert.ok(c.emoji, 'card picture: ' + c.text);
       assert.ok(CT.CARD_FX.includes(c.fx), 'card effect ' + c.fx);
@@ -116,4 +118,20 @@ test('the four themes have four different tunes', () => {
   const tunes = new Set(themes.map(t => JSON.stringify(t.sound.music.melody)));
   assert.equal(tunes.size, 4);
   assert.equal(new Set(themes.map(t => t.sound.music.drums)).size, 4);
+});
+
+for (const t of themes) {
+  test(`theme ${t.id}: cards that send you somewhere name that space`, () => {
+    for (const c of t.cards.filter(c => c.fx === 'goto')) {
+      assert.ok(c.n >= 0 && c.n < CT.SIZE, 'a space on the board');
+      assert.ok(c.text.includes(t.spaces[c.n].name), `"${c.text}" should say ${t.spaces[c.n].name}`);
+    }
+  });
+}
+
+test('the cards are fair: coin cards balance out, and there are not too many that hurt', () => {
+  const t = themes[0];
+  const hurts = t.cards.filter(c => ['lose', 'loseAll', 'starTax', 'back', 'skip', 'jail', 'takeMost'].includes(c.fx)).length;
+  const helps = t.cards.filter(c => ['gain', 'gainAll', 'perPlace', 'star', 'jailFree', 'again', 'freePlace', 'start', 'goto', 'nearestOwned', 'swap'].includes(c.fx)).length;
+  assert.ok(hurts <= helps, `${hurts} hurt, ${helps} help`);
 });
