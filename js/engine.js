@@ -55,6 +55,8 @@ const DEFAULT_RULES = {
   catchUp: 3,       // extra coins for the player with the fewest coins
   jailTries: 3,     // turns in jail with a try for doubles. After the last one, pay the fine.
   jailFine: 3,      // coins to pay when the last try fails
+  doublesAgain: true, // rolling doubles gives you another roll
+  doublesToJail: 3, // this many doubles in a row sends you to jail
   rentCap: 99,      // the most one visit can cost
   starCost: 0.5,    // a gold star costs this share of the place price, rounded up
   maxTurns: 900,    // a safety stop, never reached in normal play
@@ -86,6 +88,8 @@ function create(opts, rng = Math.random) {
     star: Array(SIZE).fill(false),
     turn: first,       // whose turn it is
     turns: 0,          // turns taken in the whole game
+    rolls: 0,          // rolls of the dice in the whole game (doubles give extra rolls)
+    finalLap: false,   // true once the first player has started the last lap
     over: false, winners: [], scores: [],
   };
   let deck = [], deckAt = 0;
@@ -132,6 +136,8 @@ function create(opts, rng = Math.random) {
       const extra = fewest(p) ? rules.catchUp : 0;
       p.coins += rules.passBonus + extra;
       yield { ev: 'pass', player: p.i, bonus: rules.passBonus, extra, laps: p.laps, wait: true };
+      // The first player to start the last lap tells everyone the game is nearly over.
+      if (!state.finalLap && p.laps >= rules.laps - 1) { state.finalLap = true; yield { ev: 'finalLap', player: p.i, laps: rules.laps }; }
     }
   }
 
@@ -292,30 +298,45 @@ function create(opts, rng = Math.random) {
 
   function* run() {
     const lastSeat = (first + n - 1) % n;
+    // With a one lap game, the last lap is the first one.
+    if (rules.laps <= 1) { state.finalLap = true; yield { ev: 'finalLap', player: first, laps: rules.laps, atStart: true }; }
     while (!state.over) {
       const p = state.players[state.turn];
-      yield { ev: 'turn', player: p.i, ask: { kind: 'roll', player: p.i, options: [{ id: 'roll' }] } };
-      const dice = Array.from({ length: rules.dice }, () => 1 + Math.floor(rng() * 6));
-      const roll = dice.reduce((x, y) => x + y, 0);
-      const doubles = dice.length === 2 && dice[0] === dice[1];
-      if (p.inJail) {
-        // A try to get out: roll doubles. Three tries, one on each of your turns, then pay the fine.
-        p.tries++;
-        yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: true, tries: p.tries };
-        if (doubles) {
-          p.inJail = false; p.tries = 0;
-          yield { ev: 'free', player: p.i, how: 'doubles', wait: true };
-        } else if (p.tries >= rules.jailTries) {
-          const paid = pay(p, null, rules.jailFine);
-          p.inJail = false; p.tries = 0;
-          yield { ev: 'free', player: p.i, how: 'fine', fine: rules.jailFine, paid, wait: true };
-        } else {
-          yield { ev: 'stay', player: p.i, tries: p.tries, left: rules.jailTries - p.tries, wait: true };
+      let streak = 0; // doubles in a row this turn
+      for (;;) {
+        yield { ev: 'turn', player: p.i, again: streak > 0, streak, ask: { kind: 'roll', player: p.i, options: [{ id: 'roll' }] } };
+        const dice = Array.from({ length: rules.dice }, () => 1 + Math.floor(rng() * 6));
+        const roll = dice.reduce((x, y) => x + y, 0);
+        const doubles = dice.length === 2 && dice[0] === dice[1];
+        state.rolls++;
+        if (p.inJail) {
+          // A try to get out: roll doubles. Three tries, one on each of your turns, then pay the fine.
+          p.tries++;
+          yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: true, tries: p.tries };
+          if (doubles) {
+            p.inJail = false; p.tries = 0;
+            yield { ev: 'free', player: p.i, how: 'doubles', wait: true };
+          } else if (p.tries >= rules.jailTries) {
+            const paid = pay(p, null, rules.jailFine);
+            p.inJail = false; p.tries = 0;
+            yield { ev: 'free', player: p.i, how: 'fine', fine: rules.jailFine, paid, wait: true };
+          } else {
+            yield { ev: 'stay', player: p.i, tries: p.tries, left: rules.jailTries - p.tries, wait: true };
+          }
+          break; // getting out of jail never gives another roll
         }
-      } else {
-        yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: false };
+        streak = doubles ? streak + 1 : 0;
+        if (doubles && rules.doublesAgain && streak >= rules.doublesToJail) {
+          // Too many doubles in a row: straight to jail, without moving.
+          yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: false, tooMany: true, streak };
+          yield* sendToJail(p, 'doubles');
+          break;
+        }
+        yield { ev: 'roll', player: p.i, dice, n: roll, doubles, jail: false, streak };
         yield* advance(p, roll, 'roll');
         yield* land(p);
+        // Doubles: roll again, unless the turn took you to jail.
+        if (!(doubles && rules.doublesAgain) || p.inJail) break;
       }
       p.turns++; state.turns++;
       // The game ends at the end of a round, so everyone has had the same number of turns.

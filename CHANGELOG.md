@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Doubles: roll doubles and roll again. Three doubles in a row send you to jail. (Doubles in jail still just free you.)
+- A banner at each change of turn, such as "Mia's turn", and a "Final lap!" banner when the first player starts the last lap.
+- Tests can set rules and a seed with `window.CT_RULES` and `window.CT_SEED`.
+
 - Jail: a jail corner, a go-to-jail corner on the opposite side, and two surprise cards that send you there. No rent while the owner is in jail. 3 tries to roll doubles, then pay a 3 coin fine.
 - Two dice instead of one.
 - A bigger board: 32 spaces and 16 places in 8 pairs. Games are longer: 5 laps by default, about 30 minutes for 4 players.

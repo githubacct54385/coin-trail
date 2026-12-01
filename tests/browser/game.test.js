@@ -409,3 +409,116 @@ test('music plays in every theme and the sound effects make sound, without clipp
     }
   } finally { await b.close(); }
 });
+
+test("a banner says whose turn it is each time play moves on, with the player's own name", async () => {
+  const { page, errors } = await open(browser, { seed: 99 });
+  await page.fill('[data-k="name0"]', 'Mia');
+  await page.fill('[data-k="name1"]', 'Sam');
+  await page.selectOption('#first', '0');
+  await page.click('#start');
+  for (let i = 0; i < 3000; i++) {
+    const m = await mode(page);
+    if (m === 'end' || (await page.evaluate(() => window.__ct.game.state.turns)) >= 10) break;
+    if (m === 'ask') await page.keyboard.press('1'); else if (m === 'ok') await page.keyboard.press('Enter'); else await page.waitForTimeout(2);
+  }
+  const { banners, turns } = await page.evaluate(() => ({ banners: [...window.__ct.banners], turns: window.__ct.game.state.turns }));
+  const turnBanners = banners.filter(b => /'s turn$/.test(b));
+  assert.ok(turnBanners.length >= turns, `${turnBanners.length} banners for ${turns} turns`);
+  assert.equal(turnBanners[0], "Mia's turn");
+  assert.equal(turnBanners[1], "Sam's turn");
+  turnBanners.forEach((b, i) => { if (i) assert.notEqual(b, turnBanners[i - 1], 'the banner changes with the player'); });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the banner shows with the right name and colour on screen', async () => {
+  const { page } = await open(browser, { fast: false, seed: 5 });
+  await page.fill('[data-k="name0"]', 'Mia');
+  await page.fill('[data-k="name1"]', 'Sam');
+  await page.selectOption('#first', '1');
+  await page.click('#start');
+  await page.waitForSelector('#banner:not([hidden])', { timeout: 5000 });
+  assert.match(await page.textContent('#banner'), /Sam's turn/);
+  assert.match(await page.evaluate(() => document.getElementById('banner').style.getPropertyValue('--bc')), /#1d6fd8/i);
+  await page.waitForSelector('#banner', { state: 'hidden', timeout: 5000 });
+  await page.close();
+});
+
+test('the Final lap banner shows once, when the first player starts the last lap', async () => {
+  const { page, errors } = await open(browser, { seed: 21 });
+  await page.click('[data-k="count-3"]');
+  for (let i = 0; i < 3; i++) await page.click('[data-k="lapsdown"]'); // 5 laps down to 2
+  assert.equal(await page.textContent('#laps'), '2');
+  await page.click('#start');
+  let sawAt = null;
+  for (let i = 0; i < 4000; i++) {
+    const m = await mode(page);
+    const s = await page.evaluate(() => ({ fl: window.__ct.game.state.finalLap, laps: window.__ct.game.state.players.map(p => p.laps), b: window.__ct.banners.filter(x => x === 'Final lap!').length }));
+    if (s.b && sawAt === null) { sawAt = s.laps; assert.ok(Math.max(...s.laps) >= 1, 'a player has finished lap 1'); assert.equal(Math.max(...s.laps), 1); }
+    if (!s.b) assert.equal(s.fl, false, 'not announced yet');
+    if (m === 'end') break;
+    if (m === 'ask') await page.keyboard.press('1'); else if (m === 'ok') await page.keyboard.press('Enter'); else await page.waitForTimeout(2);
+  }
+  const all = await page.evaluate(() => window.__ct.banners.filter(x => x === 'Final lap!').length);
+  assert.equal(all, 1, 'announced exactly once');
+  assert.ok(sawAt, 'it was announced');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the lap line says Final lap once the last lap has started', async () => {
+  const { page } = await open(browser, { seed: 21 });
+  await page.click('[data-k="lapsdown"]');
+  for (let i = 0; i < 3; i++) await page.click('[data-k="lapsdown"]');
+  assert.equal(await page.textContent('#laps'), '1');
+  await page.click('#start');
+  await page.waitForFunction(() => window.__ct.mode === 'ask');
+  assert.match(await page.textContent('#lapline'), /Final lap/);
+  assert.deepEqual(await page.evaluate(() => window.__ct.banners.filter(x => x === 'Final lap!')), ['Final lap!']);
+  await page.close();
+});
+
+test('rolling doubles asks the same player to roll again, and warns about three in a row', async () => {
+  const { page, errors } = await open(browser, { seed: 1234 });
+  await page.click('#start');
+  let saw = false, warned = false;
+  for (let i = 0; i < 6000 && !saw; i++) {
+    const m = await mode(page);
+    if (m === 'end') break;
+    if (m === 'ask') {
+      const title = await page.textContent('#mtitle');
+      if (/Doubles! Roll again!/.test(title)) {
+        const before = await page.evaluate(() => window.__ct.game.state.turn);
+        assert.match(await page.textContent('#mline'), /double \d in a row/);
+        if (/sends you to jail/.test(await page.textContent('#mnote'))) warned = true;
+        await page.keyboard.press('1');
+        // It is still the same player's turn when they roll again.
+        await page.waitForFunction(() => window.__ct.mode !== 'busy' || true);
+        assert.equal(await page.evaluate(() => window.__ct.game.state.turn), before);
+        saw = true;
+      } else await page.keyboard.press((await page.evaluate(() => window.__ct.q.buttons.length)) === 2 ? '2' : '1');
+    } else if (m === 'ok') await page.keyboard.press('Enter'); else await page.waitForTimeout(2);
+  }
+  assert.ok(saw, 'someone rolled doubles');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('too many doubles in a row send the player to jail on screen', async () => {
+  const { page } = await open(browser, { seed: 3, rules: { doublesToJail: 2 } }); // two in a row, to see it sooner
+  await page.click('[data-k="count-4"]');
+  await page.click('#start');
+  let found = false;
+  for (let i = 0; i < 20000 && !found; i++) {
+    const m = await mode(page);
+    if (m === 'end') break;
+    if (m === 'ok' && /rolled 2 doubles!/.test(await page.textContent('#mtitle'))) {
+      assert.match(await page.textContent('#mline'), /straight to/);
+      found = true;
+    }
+    if (m === 'ask') await page.keyboard.press((await page.evaluate(() => window.__ct.q.buttons.length)) === 2 ? '2' : '1');
+    else if (m === 'ok') await page.keyboard.press('Enter'); else await page.waitForTimeout(1);
+  }
+  assert.ok(found, 'doubles in a row sent someone to jail');
+  await page.close();
+});

@@ -41,6 +41,15 @@ const out = path.join(__dirname, '..', 'docs', 'screenshots');
     await page.close();
   }
 
+  // The Final lap banner, in a one lap game.
+  ({ page } = await open(browser, { fast: false, width: 1280, height: 720, seed: 4, rules: { laps: 1 } }));
+  await page.click('[data-k="theme-park"]');
+  await page.click('#start');
+  await page.waitForSelector('#banner:not([hidden])');
+  await page.waitForTimeout(700);
+  await shot(page, 'final-lap');
+  await page.close();
+
   // Someone has just been sent to jail.
   ({ page } = await open(browser, { fast: true, width: 1280, height: 720, seed: 777 }));
   await page.click('[data-k="theme-space"]');

@@ -244,7 +244,8 @@ function renderPlayers(flash) {
       : null).filter(Boolean));
   });
   const lowest = Math.min(...st.players.map(p => p.laps));
-  $('#lapline').textContent = `Lap ${Math.min(game.rules.laps, lowest + 1)} of ${game.rules.laps} · Turn ${st.turns + 1}`;
+  $('#lapline').textContent = `Lap ${Math.min(game.rules.laps, lowest + 1)} of ${game.rules.laps} · Turn ${st.turns + 1}` + (st.finalLap ? ' · 🏁 Final lap!' : '');
+  $('#lapline').classList.toggle('final', st.finalLap);
 }
 
 function news(text) {
@@ -377,7 +378,9 @@ function describe(it) {
       note: [it.paid < it.due ? `Rent is ${coins(it.due)}. ${me} only has ${coins(it.paid)}.` : '', it.both ? 'Pair: rent x2!' : '', it.star ? '⭐ Star: rent x2!' : ''].filter(Boolean).join(' '), sfx: 'pay' };
     case 'visit': return { emoji: S(CT.JAIL).emoji, title: `${me} is just visiting`, line: `A snack from the guard. Get ${coins(it.n)}.`, sfx: 'chime' };
     case 'norent': return { emoji: '🔒', title: `${P(it.to)} is in jail. No rent!`, line: `${me} pays nothing at ${S(it.space).name}.`, sfx: 'chime' };
-    case 'jail': return { emoji: '🔒', title: `${me} goes to ${S(CT.JAIL).name}!`, line: `Roll doubles to get out. You get ${it.tries} tries.`, note: `No Start coins. No rent while you are in.`, sfx: 'clang' };
+    case 'jail': return it.why === 'doubles'
+      ? { emoji: '🔒', title: `${me} rolled ${game.rules.doublesToJail} doubles!`, line: `Go straight to ${S(CT.JAIL).name}. Roll doubles to get out. You get ${it.tries} tries.`, note: 'No Start coins. No rent while you are in.', sfx: 'clang' }
+      : { emoji: '🔒', title: `${me} goes to ${S(CT.JAIL).name}!`, line: `Roll doubles to get out. You get ${it.tries} tries.`, note: `No Start coins. No rent while you are in.`, sfx: 'clang' };
     case 'stay': return { emoji: '🔒', title: `${me} stays in ${S(CT.JAIL).name}`, line: `${it.left} more ${it.left === 1 ? 'try' : 'tries'}.`, note: it.left === 1 ? `After the last try, pay ${coins(game.rules.jailFine)}.` : '', sfx: 'clang' };
     case 'free': return it.how === 'doubles'
       ? { emoji: '🎉', title: `Doubles! ${me} is free!`, line: 'Move on your next turn.', sfx: 'star' }
@@ -397,6 +400,22 @@ function describe(it) {
 const cardLine = c => ({
   move: `Go ahead ${c.n} spaces.`, jail: `Go to ${theme().spaces[CT.JAIL].name}!`, start: `Go to ${theme().spaces[0].name}.`, star: 'Get a free gold star.',
 }[c.fx]);
+
+// ---------- banners ----------
+// A big message that shows for a moment, such as "Mia's turn" or "Final lap!". It never needs a key.
+const banners = [];
+async function banner({ emoji = '', text, sub = '', color = null, ms = 1100, kind = '' }) {
+  banners.push(text);
+  const b = $('#banner');
+  b.className = 'show ' + kind;
+  b.style.setProperty('--bc', color || 'var(--accent)');
+  b.replaceChildren(...[h('span', { class: 'bemo' }, emoji), h('b', null, text), sub ? h('small', null, sub) : null].filter(Boolean));
+  b.hidden = false;
+  spoken = plain(text + '. ' + sub);
+  if (cfg.autoRead) Sound.speak(spoken);
+  await sleep(ms);
+  b.hidden = true; b.className = '';
+}
 
 // ---------- one turn at a time ----------
 async function moveToken(it) {
@@ -429,7 +448,9 @@ async function handle(it, myRun) {
       highlight(null); renderPlayers(false); showWho(it.player);
       $('#diewrap').dataset.value = '';
       const me = st.players[it.player];
-      if (me.inJail) show({ emoji: '🔒', title: `Try ${me.tries + 1} of ${game.rules.jailTries}: roll doubles!`, line: `Two dice the same gets you out. ${me.tries + 1 === game.rules.jailTries ? `Last try! If not, pay ${coins(game.rules.jailFine)}.` : ''}`.trim() }, [{ label: 'Roll!' }]);
+      if (!it.again) await banner({ emoji: t.tokens[me.token].emoji, text: `${me.name}'s turn`, color: COLORS[it.player], ms: 1000, kind: 'turn' });
+      if (it.again) show({ emoji: '🎉', title: 'Doubles! Roll again!', line: `That is double ${it.streak} in a row.`, note: it.streak + 1 >= game.rules.doublesToJail ? `Careful: ${game.rules.doublesToJail} doubles in a row sends you to jail!` : '' }, [{ label: 'Roll!' }]);
+      else if (me.inJail) show({ emoji: '🔒', title: `Try ${me.tries + 1} of ${game.rules.jailTries}: roll doubles!`, line: `Two dice the same gets you out. ${me.tries + 1 === game.rules.jailTries ? `Last try! If not, pay ${coins(game.rules.jailFine)}.` : ''}`.trim() }, [{ label: 'Roll!' }]);
       else show({ emoji: '🎲', title: 'Roll the dice!', line: 'Press Space or the big button.' }, [{ label: 'Roll!' }]);
       const a = await ask([{ id: 'roll', label: '🎲 Roll!', big: true }], 'Press Space');
       return a;
@@ -439,8 +460,9 @@ async function handle(it, myRun) {
       await rollTo(it.dice);
       const [a, b] = it.dice;
       if (it.jail) show({ emoji: it.doubles ? '🎉' : '🎲', title: `A ${a} and a ${b}!`, line: it.doubles ? 'Doubles!' : 'No doubles.' });
-      else show({ emoji: it.doubles ? '🎉' : '🎲', title: `A ${a} and a ${b}!`, line: `${it.doubles ? 'Doubles! ' : ''}Move ${it.n} spaces.` });
-      await sleep(it.jail ? 700 : 500);
+      else if (it.tooMany) show({ emoji: '😱', title: `A ${a} and a ${b}!`, line: `That is ${it.streak} doubles in a row!`, note: 'Go straight to jail.' });
+      else show({ emoji: it.doubles ? '🎉' : '🎲', title: `A ${a} and a ${b}!`, line: `${it.doubles ? 'Doubles! ' : ''}Move ${it.n} spaces.`, note: it.doubles && game.rules.doublesAgain ? 'Then roll again.' : '' });
+      await sleep(it.jail || it.tooMany ? 800 : 500);
       return;
     }
     case 'move':
@@ -475,6 +497,12 @@ async function handle(it, myRun) {
         news(`${st.players[it.player].name}: ${c.text}`);
         await okWait((c.text + cardLine(c)).length);
       } else { show({ emoji: c.emoji, title: c.text, line: '…' }); await sleep(500); }
+      return;
+    }
+    case 'finalLap': {
+      Sound.sfx('fanfare');
+      renderPlayers(false);
+      await banner({ emoji: '🏁', text: 'Final lap!', sub: it.atStart ? 'This is a one lap game.' : `${st.players[it.player].name} started the last lap. The game ends when everyone finishes it.`, ms: 2300, kind: 'final' });
       return;
     }
     case 'pass-on':
@@ -529,12 +557,15 @@ function startGame(fromSetup) {
   if (dup.size !== names.length) { const e = $('#err'); if (e) e.textContent = 'Each player needs a different name.'; return; }
   Sound.unlock(); Sound.setTheme(theme()); Sound.startMusic();
   applyTheme(cfg.theme);
-  const seed = Math.random;
-  let first = cfg.first === 'random' ? Math.floor(Math.random() * cfg.count) : Math.min(cfg.first, cfg.count - 1);
-  game = CT.create({ players: names, theme: theme(), laps: cfg.laps, first }, seed);
+  // window.CT_SEED makes the dice, the cards and the first player the same every time. The tests use it.
+  let lcg = window.CT_SEED;
+  const rng = lcg == null ? Math.random : () => (lcg = (lcg * 48271) % 2147483647) / 2147483647;
+  let first = cfg.first === 'random' ? Math.floor(rng() * cfg.count) : Math.min(cfg.first, cfg.count - 1);
+  // window.CT_RULES lets the tests change a rule, for example CT_RULES = { doublesToJail: 2 }.
+  game = CT.create({ players: names, theme: theme(), laps: cfg.laps, first, rules: window.CT_RULES }, rng);
   window.__ct.game = game;
   runId++; const myRun = runId;
-  paused = false; input = null; lastCard = null;
+  paused = false; input = null; lastCard = null; banners.length = 0; $('#banner').hidden = true;
   shown = { pos: names.map(() => 0), coins: [] };
   $('#setup').hidden = true; $('#end').hidden = true; $('#game').hidden = false;
   $('#players').replaceChildren(); $('#news').replaceChildren(); $('#choices').replaceChildren();
@@ -617,6 +648,7 @@ function openMenu(kind) {
     m.append(h('h2', null, '❓ How to play'),
       h('ol', { class: 'how' },
         h('li', null, '🎲 Roll the two dice. Move that many spaces.'),
+        h('li', null, '🎉 Rolled doubles (both dice the same)? Roll again! But 3 doubles in a row sends you to jail.'),
         h('li', null, '🏠 Land on a place nobody owns? You can buy it.'),
         h('li', null, '🪙 Land on a place that is owned? Pay rent to its owner.'),
         h('li', null, '👫 Own both places of a pair? Rent is double!'),
@@ -624,11 +656,12 @@ function openMenu(kind) {
         h('li', null, '🎁 Surprise spaces give you a card.'),
         h('li', null, '🏁 Pass Start to get coins. The player with the fewest coins gets a bonus.'),
         h('li', null, '🔒 Landing on the corner that says to go to jail, or a card, sends you to jail. In jail you get no rent. Roll doubles on one of 3 tries to get out. If you miss all 3, pay 3 coins.'),
+        h('li', null, '🏁 A banner says Final lap when the last lap starts.'),
         h('li', null, '🏆 After the last lap, the most coins plus places wins!'),
         h('li', null, '😊 Nobody goes out. If you cannot pay, pay what you have.')),
       h('p', { class: 'keys' }, 'Keys: Space or Enter = go, 1 2 3 = pick, arrows = move, R = read aloud, M = sound, N = music, Esc = pause'),
       h('button', { type: 'button', class: 'primary', id: 'closemenu', onclick: close }, 'OK'));
-    spoken = 'Roll the two dice and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. Some spaces send you to jail. In jail you get no rent. Roll doubles on one of three tries to get out, or pay three coins. After the last lap, the most coins and places wins.';
+    spoken = 'Roll the two dice and move. Buy places. Pay rent when you land on a place that is owned. Own both places of a pair for double rent. A gold star doubles it again. Doubles give you another roll, but three doubles in a row sends you to jail. Some spaces send you to jail. In jail you get no rent. Roll doubles on one of three tries to get out, or pay three coins. After the last lap, the most coins and places wins.';
   } else {
     m.append(h('h2', null, '⏸️ Paused'),
       h('button', { type: 'button', class: 'primary', id: 'resume', onclick: close }, '▶️ Go on'),
@@ -702,7 +735,7 @@ $('#pausebtn').onclick = () => { if (mode !== 'end' && mode !== 'end-anim') open
 Sound.onChange(() => { if (game) paintTools(); });
 
 // A hook for the tests. It only reads what is on screen.
-window.__ct = { get mode() { return mode; }, get paused() { return paused; }, game: null, cfg,
+window.__ct = { get mode() { return mode; }, get paused() { return paused; }, game: null, cfg, banners,
   get q() { return input && input.type === 'ask' ? { buttons: input.buttons.map(b => ({ id: b.id, off: !!b.disabled })) } : null; } };
 
 renderSetup();

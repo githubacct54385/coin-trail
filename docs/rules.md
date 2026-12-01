@@ -35,8 +35,14 @@ The 16 places come in **8 pairs**. A pair is two places with the same colored st
 
 1. **Roll** the two dice and move that many spaces (2 to 12).
 2. Do what the space says.
+3. **Rolled doubles** (both dice the same)? Roll again.
 
-Rolling doubles has no special effect, except to get out of jail.
+### Doubles
+
+- Roll doubles and, after you finish the space you landed on, you **roll again**. Your turn goes on.
+- Roll doubles **3 times in a row** in one turn and you go **straight to jail**, without moving.
+- If a roll sends you to jail (the go-to-jail corner or a card), your turn ends, even if you rolled doubles.
+- Doubles in jail are different: they set you free, but you do not roll again (see Jail).
 
 ### Places
 
@@ -92,13 +98,15 @@ Each theme has 20 cards with their own pictures and words. The effects are the s
 
 The game ends when **every player has gone around the board 5 times**. This is the *laps* choice on the first screen (1 to 12). The game stops at the end of a round, so everyone has the same number of turns.
 
+When the **first player starts the last lap**, a **Final lap!** banner shows for a moment, and the lap line says *Final lap* until the end, so everyone knows the game is nearly over. In a 1 lap game, the banner shows at the start.
+
 Count: **your coins, plus the price of each place you own, plus the price of each gold star you added.** The highest total wins. If two players tie, they share the win.
 
-A four-player game with 5 laps takes about 140 turns, or about 30 minutes. Two players take about 15 minutes.
+A four-player game with 5 laps takes about 150 rolls, or about 30 minutes. Two players take about 15 minutes.
 
 ## What is not in version 1
 
-Saving games, computer players, online play, trading, auctions, borrowing, paying to leave jail early, and extra turns for rolling doubles.
+Saving games, computer players, online play, trading, auctions, borrowing, and paying to leave jail early.
 
 ## The numbers
 
@@ -111,6 +119,7 @@ All the numbers are at the top of `js/engine.js` (`DEFAULT_RULES`, `BOARD` and `
 | Dice | 2 |
 | Coins for Start | 3 |
 | Catch-up bonus | 3 |
+| Doubles in a row that send you to jail | 3 |
 | Tries in jail | 3 |
 | Jail fine | 3 coins |
 | Star price | half of the place price |

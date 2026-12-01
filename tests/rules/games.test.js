@@ -31,7 +31,7 @@ function turns(game, answers = [], count = 1) {
   let step = game.flow.next(), seen = 0;
   while (!step.done) {
     const it = step.value;
-    if (it.ev === 'turn' && ++seen > count) break;
+    if (it.ev === 'turn' && !it.again && ++seen > count) break;
     items.push(it);
     let reply;
     if (it.ask) reply = it.ask.kind === 'roll' ? 'roll' : a.length ? a.shift() : 'no';
@@ -59,7 +59,7 @@ for (const theme of Object.keys(THEMES)) {
               if (p.inJail) { assert.equal(p.pos, CT.JAIL, 'a player in jail is at the jail'); assert.ok(p.tries >= 0 && p.tries <= g.rules.jailTries); }
             }
             if (it.ev === 'rent') assert.equal(S.players[it.to].inJail, false, `seed ${seed}: rent paid to a player in jail`);
-            if (it.ev === 'roll') { assert.equal(it.dice.length, 2); assert.ok(it.dice.every(d => d >= 1 && d <= 6)); assert.equal(it.n, it.dice[0] + it.dice[1]); }
+            if (it.ev === 'roll') { assert.ok((it.streak || 0) <= g.rules.doublesToJail); assert.equal(it.dice.length, 2); assert.ok(it.dice.every(d => d >= 1 && d <= 6)); assert.equal(it.n, it.dice[0] + it.dice[1]); }
             S.owner.forEach((o, k) => {
               if (o >= 0) { assert.equal(CT.BOARD[k].type, 'place'); if (owners[k] !== undefined) assert.equal(owners[k], o, 'a place changed owner'); owners[k] = o; }
               if (S.star[k]) assert.ok(o >= 0, 'a star on a place nobody owns');
@@ -278,7 +278,7 @@ test('card: move ahead and land on that space', () => {
   assert.equal(g.state.players[0].coins, 22, 'landed on a gift space');
 });
 test('card: move ahead can pass Start', () => {
-  const g = start({ rolls: [2], cards: [card('move', 4)], setup: S => { S.players[0].pos = 26; } });
+  const g = start({ rolls: [[1, 2]], cards: [card('move', 4)], setup: S => { S.players[0].pos = 25; } });
   const items = turn(g);
   assert.equal(g.state.players[0].laps, 1);
   assert.ok(evs(items, 'pass').length >= 1);
@@ -320,7 +320,7 @@ test('a surprise card can send you to jail', () => {
 });
 
 test('passing Start on the way to jail does not pay', () => {
-  const g = start({ rolls: [2], cards: [card('jail')], setup: S => { S.players[0].pos = 26; } });
+  const g = start({ rolls: [[1, 2]], cards: [card('jail')], setup: S => { S.players[0].pos = 25; } });
   turn(g);
   assert.equal(g.state.players[0].coins, 20);
   assert.equal(g.state.players[0].laps, 0);
@@ -353,17 +353,17 @@ test('once out of jail, rent is paid again', () => {
 
 test('in jail you get 3 tries, one each turn, and you do not move while trying', () => {
   // p0 tries (no doubles), p1 moves, p0 tries, p1 moves, p0 tries (last), p1 moves
-  const g = start({ rolls: [[1, 2], 2, [1, 3], 2, [2, 3], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const g = start({ rolls: [[1, 2], 4, [1, 3], 3, [2, 3], 3], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
   const items = turns(g, [], 2);
   assert.equal(evs(items, 'stay')[0].left, 2);
   assert.equal(g.state.players[0].inJail, true);
   assert.equal(g.state.players[0].pos, CT.JAIL);
-  const more = turns(start({ rolls: [[1, 2], 2, [1, 3], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } }), [], 4);
+  const more = turns(start({ rolls: [[1, 2], 4, [1, 3], 4], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } }), [], 4);
   assert.deepEqual(evs(more, 'stay').map(s => s.tries), [1, 2]);
 });
 
 test('on the 3rd try without doubles you pay the fine and are free', () => {
-  const g = start({ rolls: [[1, 2], 2, [1, 3], 2, [2, 3], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const g = start({ rolls: [[1, 2], 4, [1, 3], 3, [2, 3], 3], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
   const items = turns(g, [], 5);
   const free = evs(items, 'free')[0];
   assert.equal(free.how, 'fine');
@@ -374,44 +374,157 @@ test('on the 3rd try without doubles you pay the fine and are free', () => {
 });
 
 test('the fine is only what the player has', () => {
-  const g = start({ rolls: [[1, 2], 2, [1, 3], 2, [2, 3], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; S.players[0].coins = 1; } });
+  const g = start({ rolls: [[1, 2], 4, [1, 3], 3, [2, 3], 3], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; S.players[0].coins = 1; } });
   const free = evs(turns(g, [], 5), 'free')[0];
   assert.equal(free.paid, 1);
   assert.equal(g.state.players[0].coins, 0);
 });
 
 test('doubles get you out, and you move on your next turn', () => {
-  const g = start({ rolls: [[4, 4], 2, [1, 2], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const g = start({ rolls: [[4, 4], 4, [1, 2], 4], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
   const items = turns(g, [], 2);
   assert.equal(evs(items, 'free')[0].how, 'doubles');
   assert.equal(g.state.players[0].inJail, false);
   assert.equal(g.state.players[0].pos, CT.JAIL, 'no move on the turn doubles are rolled');
   assert.equal(g.state.players[0].coins, 20, 'no fine for doubles');
   turns(g, [], 1);
-  const g2 = start({ rolls: [[4, 4], 2, [1, 2], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const g2 = start({ rolls: [[4, 4], 4, [1, 2], 4], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
   turns(g2, [], 3);
   assert.equal(g2.state.players[0].pos, CT.JAIL + 3, 'moves on the next turn');
 });
 
 test('doubles on the 3rd try are free, with no fine', () => {
-  const g = start({ rolls: [[1, 2], 2, [1, 3], 2, [5, 5], 2], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const g = start({ rolls: [[1, 2], 4, [1, 3], 3, [5, 5], 3], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
   const items = turns(g, [], 5);
   assert.equal(evs(items, 'free')[0].how, 'doubles');
   assert.equal(g.state.players[0].coins, 20);
 });
 
 test('the number of tries and the fine can be changed', () => {
-  const g = start({ rolls: [[1, 2], 2, [1, 3], 2], rules: { jailTries: 2, jailFine: 5 }, setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const g = start({ rolls: [[1, 2], 4, [1, 3], 4], rules: { jailTries: 2, jailFine: 5 }, setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
   const free = evs(turns(g, [], 3), 'free')[0];
   assert.equal(free.how, 'fine');
   assert.equal(g.state.players[0].coins, 15);
 });
 
-test('doubles outside jail are just a roll', () => {
-  const g = start({ rolls: [[3, 3]] });
+// ---------- doubles ----------
+test('rolling doubles gives another roll in the same turn', () => {
+  // p0 rolls [2,2] and moves to 4 (no), then rolls [1,3] and moves on to 8 (just visiting). Then it is p1's turn.
+  const g = start({ rolls: [[2, 2], [1, 3]], setup: S => { S.players[0].pos = 0; } });
+  const items = turn(g, ['no']);
+  assert.equal(evs(items, 'roll').length, 2);
+  assert.equal(evs(items, 'turn').filter(t => t.again).length, 1);
+  assert.equal(g.state.players[0].pos, 8);
+  assert.equal(g.state.turn, 1, 'then it is the next player\'s turn');
+  assert.equal(g.state.turns, 1, 'it was one turn');
+  assert.equal(g.state.rolls, 2);
+});
+
+test('a roll that is not doubles ends the turn', () => {
+  const g = start({ rolls: [[1, 3]] });
+  const items = turn(g, ['no']);
+  assert.equal(evs(items, 'roll').length, 1);
+  assert.equal(g.state.turn, 1);
+});
+
+test('the extra roll can be doubles again', () => {
+  const g = start({ rolls: [[1, 1], [2, 2], [1, 2]] });
+  const items = turn(g, ['no', 'no', 'no']);
+  assert.equal(evs(items, 'roll').length, 3);
+  assert.equal(g.state.players[0].pos, 2 + 4 + 3);
+  assert.equal(g.state.turn, 1);
+});
+
+test('three doubles in a row send you to jail without moving', () => {
+  const g = start({ rolls: [[2, 2], [3, 3], [4, 4]] });
+  const items = turn(g, ['no', 'no']);
+  const p = g.state.players[0];
+  assert.equal(p.inJail, true);
+  assert.equal(p.pos, CT.JAIL);
+  assert.equal(evs(items, 'jail')[0].why, 'doubles');
+  assert.equal(evs(items, 'roll')[2].tooMany, true);
+  assert.equal(p.laps, 0);
+  assert.equal(p.coins, 20, 'no Start coins and no purchases');
+  assert.equal(g.state.turn, 1, 'the turn ends');
+  // The first two moves happened: 4 then 6 more.
+  assert.equal(evs(items, 'move').map(m => m.to).join(','), '4,10');
+});
+
+test('doubles in a row are counted per turn, not across turns', () => {
+  // p0: doubles, then not doubles. p1 plays. p0: doubles again, not doubles. Nobody goes to jail.
+  const g = start({ rolls: [[1, 1], [1, 3], [2, 2], [1, 3], [2, 2], [1, 3]] });
+  turns(g, ['no', 'no', 'no', 'no', 'no', 'no'], 3);
+  assert.equal(g.state.players.some(p => p.inJail), false);
+});
+
+test('a turn that sends you to jail does not give another roll, even with doubles', () => {
+  // p0 is on 20 and rolls [2,2] to land on the go-to-jail corner at 24.
+  const g = start({ rolls: [[2, 2]], setup: S => { S.players[0].pos = 20; } });
   const items = turn(g);
-  assert.equal(g.state.players[0].pos, 6);
-  assert.equal(evs(items, 'jail').length, 0);
+  assert.equal(g.state.players[0].inJail, true);
+  assert.equal(evs(items, 'roll').length, 1);
+  assert.equal(evs(items, 'turn').filter(t => t.again).length, 0);
+});
+
+test('getting out of jail with doubles does not give another roll', () => {
+  const g = start({ rolls: [[3, 3], 4], setup: S => { S.players[0].inJail = true; S.players[0].pos = CT.JAIL; } });
+  const items = turn(g);
+  assert.equal(evs(items, 'free')[0].how, 'doubles');
+  assert.equal(evs(items, 'roll').length, 1);
+  assert.equal(g.state.players[0].pos, CT.JAIL);
+  assert.equal(g.state.turn, 1);
+});
+
+test('doubles can be switched off, and the number in a row can be changed', () => {
+  const off = start({ rolls: [[2, 2]], rules: { doublesAgain: false } });
+  assert.equal(evs(turn(off, ['no']), 'roll').length, 1);
+  const two = start({ rolls: [[1, 1], [2, 2]], rules: { doublesToJail: 2 } });
+  turn(two, ['no']);
+  assert.equal(two.state.players[0].inJail, true);
+});
+
+test('a player who rolls doubles can still be paid rent, buy, or draw a card before the extra roll', () => {
+  const g = start({ rolls: [[2, 2], [1, 2]], setup: S => { S.owner[4] = 1; } });
+  const items = turn(g);
+  assert.equal(evs(items, 'rent').length, 1);
+  assert.equal(evs(items, 'roll').length, 2);
+});
+
+// ---------- the last lap ----------
+test('the final lap is announced once, when the first player starts the last lap', () => {
+  const g = start({ laps: 2, rolls: [[3, 4]], setup: S => { S.players[0].pos = 28; } });
+  const items = turn(g);
+  assert.equal(evs(items, 'finalLap').length, 1);
+  assert.equal(evs(items, 'finalLap')[0].player, 0);
+  assert.equal(g.state.finalLap, true);
+  assert.ok(items.findIndex(i => i.ev === 'finalLap') > items.findIndex(i => i.ev === 'pass'), 'after the Start coins');
+});
+
+test('a one lap game is on its final lap from the start', () => {
+  const g = start({ laps: 1 });
+  const first = g.flow.next().value;
+  assert.equal(first.ev, 'finalLap');
+  assert.equal(first.atStart, true);
+});
+
+test('with 5 laps the banner comes when a player passes Start for the 4th time, not before', () => {
+  const seen = [];
+  for (let seed = 1; seed <= 20; seed++) {
+    let announced = null;
+    play({ n: 3, seed, watch: (it, g) => {
+      if (it.ev === 'finalLap') { announced = Math.max(...g.state.players.map(p => p.laps)); assert.equal(g.state.players.some(p => p.laps >= 5), false); }
+    } });
+    seen.push(announced);
+  }
+  assert.ok(seen.every(x => x === 4), seen.join(','));
+});
+
+test('every game announces the final lap exactly once, before it ends', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    let count = 0, ended = false;
+    play({ n: 2 + (seed % 3), seed, laps: 1 + (seed % 6), watch: it => { if (it.ev === 'finalLap') { count++; assert.equal(ended, false); } if (it.ev === 'end') ended = true; } });
+    assert.equal(count, 1, `seed ${seed}`);
+  }
 });
 
 // ---------- the end ----------

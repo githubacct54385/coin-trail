@@ -9,7 +9,7 @@ const pct = x => (100 * x).toFixed(1) + '%';
 const one = x => x.toFixed(1);
 
 function row(n, style, laps) {
-  let turns = 0, wins = Array(n).fill(0), ties = 0, rich = 0, poor = 0, broke = 0, cantPay = 0, payments = 0;
+  let turns = 0, rolls = 0, tripleDoubles = 0, doublesRolls = 0, wins = Array(n).fill(0), ties = 0, rich = 0, poor = 0, broke = 0, cantPay = 0, payments = 0;
   let early = 0, earlyN = 0, margin = 0, bought = 0, stars = 0, spread = 0, noPlace = 0;
   let jails = 0, byDoubles = 0, byFine = 0, noRent = 0;
   const lens = [];
@@ -20,7 +20,8 @@ function row(n, style, laps) {
       watch: (item, gm) => {
         if (item.ev === 'rent') { payments++; if (item.paid < item.due) cantPay++; }
         if (item.ev === 'buy') bought++;
-        if (item.ev === 'jail') jails++;
+        if (item.ev === 'jail') { jails++; if (item.why === 'doubles') tripleDoubles++; }
+        if (item.ev === 'roll' && item.doubles && !item.jail) doublesRolls++;
         if (item.ev === 'free') { if (item.how === 'doubles') byDoubles++; else byFine++; }
         if (item.ev === 'norent') noRent++;
         if (item.ev === 'star') stars++;
@@ -34,7 +35,7 @@ function row(n, style, laps) {
       },
     });
     const S = game.state;
-    turns += S.turns; lens.push(S.turns);
+    turns += S.turns; rolls += S.rolls; lens.push(S.rolls);
     if (S.winners.length > 1) ties++; else { wins[S.winners[0]]++; if (snap === S.winners[0]) { early++; } }
     if (snap !== null && snap >= 0) earlyN++;
     const totals = S.scores.map(s => s.total).sort((a, b) => b - a);
@@ -42,14 +43,14 @@ function row(n, style, laps) {
     for (const p of S.players) { if (p.coins === 0) broke++; }
     if (S.scores.some(s => s.places.length === 0)) noPlace++;
   }
-  const avgTurns = turns / GAMES;
+  const avgTurns = turns / GAMES, avgRolls = rolls / GAMES;
   const seatsFirst = wins.map(w => w / GAMES);
   // Seats are numbered from the first player in turn order (seed % n makes the real first player vary,
   // so index here is the player number, and the starting seat is even across games).
   return {
     players: n, style, laps: laps || 4,
-    turns: one(avgTurns), minutes: one(avgTurns * SECONDS_PER_TURN / 60),
-    'min-max turns': `${Math.min(...lens)}-${Math.max(...lens)}`,
+    turns: one(avgTurns), rolls: one(avgRolls), minutes: one(avgRolls * SECONDS_PER_TURN / 60),
+    'min-max rolls': `${Math.min(...lens)}-${Math.max(...lens)}`,
     'wins by player': seatsFirst.map(pct).join(' '),
     ties: pct(ties / GAMES),
     'half-way leader wins': pct(early / Math.max(1, earlyN)),
@@ -60,6 +61,8 @@ function row(n, style, laps) {
     'places bought/game': one(bought / GAMES),
     'stars/game': one(stars / GAMES),
     'trips to jail/game': one(jails / GAMES),
+    'jail by 3 doubles/game': one(tripleDoubles / GAMES),
+    'doubles rolled/game': one(doublesRolls / GAMES),
     'out by doubles': pct(byDoubles / Math.max(1, byDoubles + byFine)),
     'rent skipped (owner in jail)/game': one(noRent / GAMES),
   };
