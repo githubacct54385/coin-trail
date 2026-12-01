@@ -1,5 +1,6 @@
-# Makes a ZIP of the game and puts it on a GitHub Release when you push a tag like v0.1.0.
+# Makes a ZIP (and a single HTML file) of the game and puts them on a GitHub Release when you push a tag like v0.1.0.
 # The tag must match the version in package.json. The tests run first.
+# Write the notes in docs/release-notes/<tag>.md before you tag. They become the top of the release page.
 name: Release
 
 on:
@@ -26,12 +27,21 @@ jobs:
           GAMES: 1500
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
-      - name: Make the ZIP
+      - name: Make the ZIP and the single file
         run: |
           mkdir -p dist/coin-trail
           cp -r index.html css js themes docs README.md CONTRIBUTING.md CHANGELOG.md CREDITS.md LICENSE dist/coin-trail/
-          cd dist && zip -r coin-trail.zip coin-trail
+          (cd dist && zip -r coin-trail.zip coin-trail)
+          node tools/build.js
       - name: Create the release
-        run: gh release create "$GITHUB_REF_NAME" dist/coin-trail.zip --title "$GITHUB_REF_NAME" --generate-notes
+        # The notes come from docs/release-notes/<tag>.md when it exists, with the list of changes GitHub
+        # makes (pull requests and who made them) added after it. Without that file, only the list.
+        run: |
+          NOTES="docs/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$NOTES" ]; then
+            gh release create "$GITHUB_REF_NAME" dist/coin-trail.zip dist/coin-trail.html --title "Coin Trail ${GITHUB_REF_NAME#v}" --notes-file "$NOTES" --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" dist/coin-trail.zip dist/coin-trail.html --title "$GITHUB_REF_NAME" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
